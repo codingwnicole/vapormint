@@ -193,7 +193,6 @@ export interface StudioPreferences {
   exportPath: string;
   expertMode: boolean;
   theme?: 'dark' | 'light';
-  palette?: 'default' | 'notflix' | 'wholou' | 'disnee-plus';
   onboardingComplete?: boolean;
   activeProjectId?: string;
 }

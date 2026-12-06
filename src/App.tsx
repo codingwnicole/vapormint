@@ -621,7 +621,7 @@ export default function App() {
   if (!session || !preferences) return <div className="loading" role="status" aria-live="polite">Opening Vapormint…</div>;
   const modalOpen = Boolean(modalKey);
 
-  return <div className={`app-shell theme-${preferences.theme ?? 'dark'}${preferences.palette && preferences.palette !== 'default' ? ` palette-${preferences.palette}` : ''}`}>
+  return <div className={`app-shell theme-${preferences.theme ?? 'dark'}`}>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="titlebar" aria-hidden={modalOpen} inert={modalOpen ? true : undefined}>
       <div className="wordmark"><img src={appIcon} alt="" /><span>VAPORMINT</span></div>
@@ -1174,7 +1174,6 @@ function Settings({ session, preferences, runtime, saveState, onSession, onWorks
       <div className="settings-main">
         {settingsTab === 'appearance' && <><h2 className="settings-section-title">Appearance</h2>
           <div className="settings-row"><span className="settings-label">Theme</span><div className="theme-toggle" role="group" aria-label="Theme"><button aria-pressed={preferences.theme === 'dark'} className={preferences.theme !== 'light' ? 'active' : ''} onClick={() => void onPreferences({ ...preferences, theme: 'dark' })}>Dark</button><button aria-pressed={preferences.theme === 'light'} className={preferences.theme === 'light' ? 'active' : ''} onClick={() => void onPreferences({ ...preferences, theme: 'light' })}>Light</button></div><span className="settings-desc">Choose the overall interface theme.</span></div>
-          <div className="settings-row"><span className="settings-label">Palette</span><select value={preferences.palette ?? 'default'} onChange={(event) => void onPreferences({ ...preferences, palette: event.target.value as StudioPreferences['palette'] })}><option value="default">Default (A24 Red)</option><option value="notflix">Notflix</option><option value="wholou">Wholou</option><option value="disnee-plus">Disnee Plus</option></select><span className="settings-desc">Accent color palette inspired by your favorite streaming service.</span></div>
           <div className="settings-row"><span className="settings-label">Expert mode</span><label className="toggle-switch"><input type="checkbox" checked={preferences.expertMode} onChange={(event) => void onPreferences({ ...preferences, expertMode: event.target.checked })} /><span className="toggle-track" /></label><span className="settings-desc">Show field order, rotation, color management, and compatibility controls.</span></div>
           <button className="ghost show-welcome" onClick={onShowWelcome}>Show welcome guide</button>
         </>}
