@@ -57,10 +57,7 @@ function stopBackgroundWork() {
 }
 
 const preferencesPath = () => path.join(app.getPath('userData'), 'preferences.json');
-const legacySessionPaths = () => [
-  path.join(app.getPath('userData'), 'current-session.json'),
-  ...legacyAppDataPaths().map((p) => path.join(p, 'current-session.json')),
-];
+const legacySessionPaths = () => [path.join(app.getPath('userData'), 'current-session.json')];
 const defaultPreferences = (): StudioPreferences => ({
   libraryPath: path.join(app.getPath('documents'), "Vapormint", 'Projects'),
   downloadPath: path.join(app.getPath('videos'), "Vapormint", 'Downloaded Masters'),
@@ -94,21 +91,9 @@ async function atomicJson(file: string, value: unknown) {
   try { await writeFile(tmp, data, 'utf8'); await rename(tmp, file); } catch { await writeFile(file, data, 'utf8'); }
 }
 
-// ponytail: migrate from "LQ's Cutting Floor" on first launch
-const legacyAppDataPaths = () => [
-  path.join(app.getPath('appData'), "LQ's Cutting Floor"),
-  path.join(app.getPath('appData'), 'LQ-Cutting-Floor'),
-];
-
 async function loadPreferences() {
   try { return { ...defaultPreferences(), ...JSON.parse(await readFile(preferencesPath(), 'utf8')) } as StudioPreferences; }
   catch {
-    for (const legacy of legacyAppDataPaths()) {
-      try {
-        const old = JSON.parse(await readFile(path.join(legacy, 'preferences.json'), 'utf8'));
-        return { ...defaultPreferences(), ...old } as StudioPreferences;
-      } catch { /* Try next legacy path. */ }
-    }
     if (process.platform === 'darwin') {
       const plist = path.join(app.getPath('home'), 'Library', 'Preferences', 'local.lq.cuttingfloor.plist');
       const readSetting = (key: string) => {
