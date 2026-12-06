@@ -25,6 +25,7 @@ const api: DesktopApi = {
     return () => { ipcRenderer.removeListener('previewTuneProgress', listener); };
   },
   cancelTask: () => ipcRenderer.invoke('task:cancel'),
+  cancelTune: () => ipcRenderer.invoke('tune:cancel'),
   runtimeStatus: () => ipcRenderer.invoke('runtime:status'),
   onExportProgress: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, progress: ExportProgress) => callback(progress);

@@ -340,6 +340,7 @@ export interface DesktopApi {
   renderStill: (request: ExportRequest, time: number) => Promise<string>;
   onPreviewTuneProgress: (callback: (prog: { percent: number; message: string }) => void) => () => void;
   cancelTask(): Promise<void>;
+  cancelTune(): Promise<void>;
   runtimeStatus(): Promise<RuntimeStatus>;
   onExportProgress(callback: (progress: ExportProgress) => void): () => void;
   onTaskProgress(callback: (progress: TaskProgress) => void): () => void;
