@@ -373,7 +373,7 @@ details.evidence-span .guidance-cards { grid-template-columns: repeat(2, minmax(
 .recipe-guidance.why-prominent { margin-top: 18px; padding: 16px; border: 1px solid var(--accent-dim); background: var(--panel); }
 .recipe-guidance.why-prominent summary { width: 100%; padding: 4px 0 0; color: var(--accent); font: 800 12px "Inter Variable", "Inter", sans-serif; letter-spacing: .04em; cursor: pointer; }
 .recipe-guidance.why-prominent[open] summary { margin-bottom: 12px; }
-.recipe-guidance.why-prominent .tip-grid { grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.recipe-guidance.why-prominent .tip-grid { grid-template-columns: 1fr; gap: 12px; }
 .recipe-guidance.why-prominent .info-tip { margin: 0; padding: 12px 14px; border-left: 2px solid var(--accent); background: var(--surface); color: var(--muted); font-size: 11px; line-height: 1.6; }
 .recipe-guidance.why-prominent .info-tip b { color: var(--ink); }
 

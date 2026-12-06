@@ -60,6 +60,9 @@ const welcomeSteps = [
   { eyebrow: 'STEP 3 · EXPORT', title: 'One click. Watch it render.', symbol: '↗', body: 'Pick the output folder and export. Progress, elapsed time, and the active phase stay visible. Stop removes incomplete work without touching finished files.', note: 'Strict mode never silently swaps a codec. Optional PNG extraction comes from the processed master.' },
 ] as const;
 
+const framingKeys = new Set(['cropTop', 'cropBottom', 'cropLeft', 'cropRight', 'aspectPreset', 'customRatioWidth', 'customRatioHeight', 'masterSize', 'masterWidth', 'masterHeight', 'restoration', 'rotation']);
+const lookOnly = (recipe: ClipRecipe) => JSON.stringify(Object.entries(recipe).filter(([key]) => !framingKeys.has(key)));
+
 // Why each self-tune result is on; shown in the result list.
 const fixWhy: Record<string, string> = {
   deinterlace: 'QTGMC 30, because the preview showed combing on moving edges',
@@ -520,7 +523,8 @@ export default function App() {
       };
       const initialEvidence = { combPixels: source.sourceAnalysis.combPixels ?? 0, distinctLumaLevels: source.sourceAnalysis.distinctLumaLevels ?? 256, neighborDiff: source.sourceAnalysis.noise ?? 0 };
       const result = await runPreviewLoop(previewSettingsForEvidence(initialEvidence), 5, renderAndAnalyze);
-      const patch = previewSettingsToRecipePatch(result.settings, suggestedRecipePatch(source.sourceAnalysis, selectedClip.recipe));
+      const latest = sessionRef.current?.clips.find((clip) => clip.id === clipId)?.recipe ?? selectedClip.recipe;
+      const patch = previewSettingsToRecipePatch(result.settings, suggestedRecipePatch(source.sourceAnalysis, latest));
       updateRecipe(patch);
       updateClip(clipId, { selfTuned: patch });
       // Update the source's pixel evidence so Source Guidance reflects what
@@ -1001,9 +1005,10 @@ function ProcessClips(props: ProcessProps) {
   // anything. Guarded so it fires once per clip and never while busy/tuning.
   const autoTunedRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    // Only an untouched clip auto-tunes: once tuned or hand-edited its recipe is no longer the default,
-    // so leaving and re-entering this page never overwrites the user's settings.
-    if (!props.clip || props.clip.completed || props.clip.preserveImportedRecipe || JSON.stringify(props.clip.recipe) !== JSON.stringify(defaultRecipe())) return;
+    // Only an untouched clip auto-tunes: once tuned or its look hand-edited, leaving and re-entering
+    // this page never overwrites the user's settings. Crop and size don't count, so picking a
+    // Tumblr size first still gets self-tuned (for that size).
+    if (!props.clip || props.clip.completed || props.clip.preserveImportedRecipe || props.clip.selfTuned || lookOnly(props.clip.recipe) !== lookOnly(defaultRecipe())) return;
     if (autoTunedRef.current.has(props.clip.id)) return;
     if (props.busy || props.tuning) return;
     autoTunedRef.current.add(props.clip.id);
@@ -1110,7 +1115,7 @@ function ProcessClips(props: ProcessProps) {
         </div></details>
         <details className="recipe-section" open><summary className="recipe-section-head"><div><span>DETAIL</span><h3>Clean and sharpen</h3></div><p>Start with a look, then adjust only what the shot needs.</p></summary><div className="recipe-section-fields two-column">
           <Field label="STARTING LOOK"><select title="A preset bundle of denoise + sharpen + deband settings. “Preserve” is the most faithful; “Crisp” adds sharpening; “Soft / noisy” adds cleanup." value={recipe.look} onChange={(event) => props.onLook(event.target.value as StudioLook)}>{looks.map((value) => <option key={value}>{value}</option>)}</select></Field>
-          <Field label="RESTORATION"><select title="Off = Lanczos resize. Debilinear is the Tumblr gif-maker downscale (Tumblr sizes pick it automatically); it also reverses a bilinear upscale. Debicubic does the same for bicubic upscales. Switch to Off if small edges look jagged." value={recipe.restoration} onChange={(event) => manual({ restoration: event.target.value as ClipRecipe['restoration'] })}>{['Off', 'Debilinear', 'Debicubic'].map((value) => <option key={value}>{value}</option>)}</select></Field>
+          <Field label="RESTORATION" tuned={recipe.restoration === 'Debilinear' && /\d+×\d+$/.test(recipe.aspectPreset) ? 'size' : undefined}><select title="Off = Lanczos resize. Debilinear is the Tumblr gif-maker downscale (Tumblr sizes pick it automatically); it also reverses a bilinear upscale. Debicubic does the same for bicubic upscales. Switch to Off if small edges look jagged." value={recipe.restoration} onChange={(event) => manual({ restoration: event.target.value as ClipRecipe['restoration'] })}>{['Off', 'Debilinear', 'Debicubic'].map((value) => <option key={value}>{value}</option>)}</select></Field>
           <Field label="DENOISE METHOD" tuned={tuned('denoise')}><select title="“Off” preserves original grain. “Balanced” is fast BM3D. “Fine detail” is slower but better at preserving texture while removing noise." value={recipe.denoise} onChange={(event) => manual({ denoise: event.target.value as ClipRecipe['denoise'] })}>{['Off', 'Balanced', 'Fine detail'].map((value) => <option key={value}>{value}</option>)}</select></Field>
           <Field label={`DENOISE STRENGTH · ${recipe.denoiseStrength.toFixed(2)}`}><input title="0 = off. 0.5–1.0 = gentle cleanup. 1.2–2.0 = targets visible noise. Above 2 can smear fine detail." type="range" min="0" max="3" step="0.05" value={recipe.denoiseStrength} onChange={(event) => manual({ denoiseStrength: Number(event.target.value) })} /></Field>
           <Field label="SHARPEN METHOD" tuned={tuned('sharpen')}><select title="“Off” = no sharpening. “Natural lines” is a gentle unsharp mask. “Adaptive crisp” is stronger and better on edges but can halos on difficult footage." value={recipe.sharpen} onChange={(event) => manual({ sharpen: event.target.value as ClipRecipe['sharpen'] })}>{['Off', 'Natural', 'Adaptive'].map((value) => <option key={value} value={value}>{value === 'Natural' ? 'Natural lines' : value === 'Adaptive' ? 'Adaptive crisp' : value}</option>)}</select></Field>
@@ -1263,8 +1268,8 @@ function NumberInput({ label, value, onChange }: { label: string; value: number 
   return <label className="number-input"><span>{label}</span><input type="number" min="1" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }
 
-function Field({ label, tuned, children }: React.PropsWithChildren<{ label: string; tuned?: boolean }>) {
-  return <label className="field"><span>{label}{tuned && <TunedMark />}</span>{children}</label>;
+function Field({ label, tuned, children }: React.PropsWithChildren<{ label: string; tuned?: boolean | 'size' }>) {
+  return <label className="field"><span>{label}{tuned === 'size' ? <em className="tuned-mark" title="Your Tumblr size switched this to Debilinear, the downscale gif makers use. Change it and this mark goes away.">✦ set by Tumblr size</em> : tuned && <TunedMark />}</span>{children}</label>;
 }
 
 function TunedMark() {
