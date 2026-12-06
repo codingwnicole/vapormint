@@ -523,7 +523,7 @@ function applyWindowTheme(theme: StudioPreferences['theme']) {
 
 function createWindow(theme: StudioPreferences['theme'] = 'dark') {
   const colors = windowTheme(theme);
-  mainWindow = new BrowserWindow({ width: 1500, height: 940, minWidth: 960, minHeight: 620, backgroundColor: colors.background, icon: path.join(__dirname, '../assets/icon.ico'), titleBarStyle: 'hidden', ...(process.platform === 'darwin' ? {} : { titleBarOverlay: colors.overlay }), webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  mainWindow = new BrowserWindow({ width: 1500, height: 940, minWidth: 960, minHeight: 620, backgroundColor: colors.background, icon: path.join(__dirname, '../assets/icon.ico'), titleBarStyle: 'hidden', ...(process.platform === 'darwin' ? {} : { titleBarOverlay: colors.overlay }), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.webContents.on('render-process-gone', (_event, details) => { if (details.reason !== 'clean-exit') showFatalError('Vapormint renderer stopped', details.reason); });
   const loading = MAIN_WINDOW_VITE_DEV_SERVER_URL
