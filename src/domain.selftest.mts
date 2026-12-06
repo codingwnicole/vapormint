@@ -65,14 +65,13 @@ assert.deepEqual(noAnalysis[0].patch, {});
 // Interlaced (high confidence) -> recommended Bwdif patch; alternatives offer Bwdif-hold-rate (when rec != Bwdif) or QTGMC Quality (when rec IS Bwdif), plus As-is.
 const confirmedInt = { scanType: 'Interlaced', fieldOrder: 'tt', hdr: 'SDR Rec.709', scanEvidence: { classification: 'Interlaced', confidence: 'High', sampledWindows: 3, sampledSeconds: 9, topFirst: 150, bottomFirst: 0, progressive: 4, uncertain: 2, repeatedFields: 0 } } as never;
 const intRecipes = suggestedRecipes(confirmedInt);
-assert.equal(intRecipes.length, 3);
+assert.equal(intRecipes.length, 4);
 assert.equal(intRecipes[0].recommended, true);
 assert.equal(intRecipes[0].name, 'Recommended');
-assert.equal(intRecipes[0].patch.deinterlace, 'Bwdif');
-assert.equal(intRecipes[1].name, 'QTGMC Quality');
-assert.equal(intRecipes[1].confidence, 'High');
+assert.equal(intRecipes[0].patch.deinterlace, 'QTGMC 30');
 assert.equal(intRecipes[1].patch.deinterlace, 'QTGMC Quality');
-assert.equal(intRecipes[2].name, 'As-is (no cleanup)');
+assert.equal(intRecipes[2].patch.deinterlace, 'Bwdif');
+assert.equal(intRecipes[3].name, 'As-is (no cleanup)');
 // Progressive with a fix (noise) -> recommended Conservative + one "As-is" alternative.
 const noisyProg = { scanType: 'Progressive', fieldOrder: 'tt', hdr: 'SDR Rec.709', scanEvidence: { classification: 'Progressive', confidence: 'High', sampledWindows: 3, sampledSeconds: 9, topFirst: 0, bottomFirst: 0, progressive: 150, uncertain: 2, repeatedFields: 0 }, noise: 14, banding: 0 } as never;
 const noisyProgRecipes = suggestedRecipes(noisyProg);
@@ -102,7 +101,7 @@ const edited = readyWithRecipe(clips[0], { ...defaultRecipe(), sharpenStrength: 
 assert.equal(edited.completed, false);
 assert.equal(edited.outputPath, undefined);
 const confirmedInterlaced = { sampledWindows: 3, sampledSeconds: 9, topFirst: 150, bottomFirst: 0, progressive: 4, uncertain: 2, repeatedFields: 0, classification: 'Interlaced', confidence: 'High' } as const;
-assert.deepEqual(suggestedRecipePatch({ hdr: 'HDR PQ', scanType: 'Interlaced', fieldOrder: 'tt', colorSpace: 'bt2020', duration: 1, width: 1, height: 1, fps: 24, codec: '', format: '', pixelFormat: '', bitDepth: 10, bitrate: 0, colorTransfer: '', variableFrameRate: false, scanEvidence: confirmedInterlaced, qualitySummary: '' }), { look: 'Custom', denoise: 'Fine detail', denoiseStrength: 0.9, sharpen: 'Off', sharpenStrength: 0, restoration: 'Off', deband: false, motion: 'Original', deinterlace: 'Bwdif', fieldOrder: 'Top first', colorManagement: 'HDR PQ to SDR' });
+assert.deepEqual(suggestedRecipePatch({ hdr: 'HDR PQ', scanType: 'Interlaced', fieldOrder: 'tt', colorSpace: 'bt2020', duration: 1, width: 1, height: 1, fps: 24, codec: '', format: '', pixelFormat: '', bitDepth: 10, bitrate: 0, colorTransfer: '', variableFrameRate: false, scanEvidence: confirmedInterlaced, qualitySummary: '' }), { look: 'Custom', denoise: 'Fine detail', denoiseStrength: 0.9, sharpen: 'Natural', sharpenStrength: 0.45, deband: false, motion: 'Original', deinterlace: 'QTGMC 30', fieldOrder: 'Top first', colorManagement: 'HDR PQ to SDR' });
 const distributed = scanEvidenceFromSamples(['Multi frame detection: TFF: 60 BFF: 0 Progressive: 2 Undetermined: 0', 'Multi frame detection: TFF: 60 BFF: 0 Progressive: 1 Undetermined: 0']);
 assert.equal(distributed?.classification, 'Interlaced');
 assert.equal(distributed?.confidence, 'High');
@@ -115,6 +114,12 @@ assert.match(guidance, /Cadence needs review|Unknown cadence/);
 assert.match(guidance, /Frame timing not verified/);
 assert.match(guidance, /do not measure noise, sharpness/);
 assert.equal(suggestedRecipePatch(unknownAnalysis).deinterlace, 'Off');
+// Denoise follows measured noise; sharpen drops for small gifs and after Debilinear.
+assert.equal(suggestedRecipePatch({ ...unknownAnalysis, noise: 12 }).denoiseStrength, 1.3);
+assert.equal(suggestedRecipePatch({ ...unknownAnalysis, noise: 12 }).denoise, 'Balanced');
+const tumblr268 = fitCropToAspect({ ...defaultRecipe(), aspectPreset: 'Two-column portrait · 268×350' }, 1920, 1080);
+assert.equal(tumblr268.restoration, 'Debilinear');
+assert.equal(suggestedRecipePatch(unknownAnalysis, tumblr268).sharpenStrength, 0.21);
 console.log('domain self-check passed');
 assert.equal(aspectRatio({ ...defaultRecipe(), aspectPreset: 'Free' }), undefined);
 assert.equal(aspectRatio({ ...defaultRecipe(), aspectPreset: 'One-column square · 540×540' }), 1);
@@ -157,7 +162,7 @@ console.log('receipt self-check passed');
   assert.ok(!previewSettingsForEvidence(banded).denoise, 'banded frame is not noise');
   const clean = { combPixels: 0, distinctLumaLevels: 240, neighborDiff: 2.0 };
   const cs = previewSettingsForEvidence(clean);
-  assert.ok(!cs.deinterlace && !cs.deband && cs.denoise && !cs.sharpen, 'clean → safe baseline denoise only');
+  assert.ok(!cs.deinterlace && !cs.deband && cs.denoise && cs.sharpen, 'clean → light denoise + sharpen baseline');
   const soft = { combPixels: 0, distinctLumaLevels: 120, neighborDiff: 1.0 };
   const ss = previewSettingsForEvidence(soft);
   assert.ok(ss.sharpen && !ss.denoise, 'soft clean frame → sharpen instead of denoising it softer');
@@ -170,7 +175,7 @@ console.log('receipt self-check passed');
   const c = previewSettingsForEvidence(comb);
   assert.ok(c.deinterlace, 'high comb → deinterlace');
   assert.ok(c.denoise, 'interlaced preview also denoise');
-  assert.ok(!c.deband && !c.sharpen);
+  assert.ok(!c.deband && c.sharpen);
 }
 // Loop convergence: a preview that improves each round converges.
 {
@@ -211,10 +216,13 @@ console.log('receipt self-check passed');
 // previewSettingsToRecipePatch maps converged settings onto the recipe.
 {
   const patch = previewSettingsToRecipePatch({ deinterlace: true, deband: false, denoise: true, sharpen: false });
-  assert.equal(patch.deinterlace, 'Bwdif');
+  assert.equal(patch.deinterlace, 'QTGMC 30');
   assert.equal(patch.deband, false);
   assert.equal(patch.denoise, 'Balanced');
   assert.equal(patch.denoiseStrength, 0.8);
   assert.equal(patch.sharpen, 'Off');
+  // Strengths come from the brain, so self-tune never resets them to fixed values.
+  const tuned = previewSettingsToRecipePatch({ deinterlace: false, deband: false, denoise: true, sharpen: true }, { denoise: 'Fine detail', denoiseStrength: 1.3, sharpenStrength: 0.3 });
+  assert.deepEqual([tuned.denoise, tuned.denoiseStrength, tuned.sharpen, tuned.sharpenStrength], ['Fine detail', 1.3, 'Natural', 0.3]);
 }
 console.log('preview-loop self-check passed');

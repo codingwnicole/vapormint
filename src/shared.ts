@@ -1,4 +1,4 @@
-export const deinterlaceChoices = ['Off', 'Bwdif', 'Bwdif 2×', 'QTGMC Balanced', 'QTGMC Quality', 'Inverse Telecine'] as const;
+export const deinterlaceChoices = ['Off', 'Bwdif', 'Bwdif 2×', 'QTGMC 30', 'QTGMC Balanced', 'QTGMC Quality', 'Inverse Telecine'] as const;
 export const outputFormats = ['MP4', 'ProRes 422', 'ProRes 4444'] as const;
 export const aspectPresets = [
   'Free',
@@ -422,7 +422,7 @@ export function sourceGuidanceItems(analysis: SourceAnalysis): SourceGuidanceIte
   const metadataScan = analysis.scanType === 'Unknown' ? `Field-order metadata is unknown.` : `Field-order metadata says ${analysis.scanType.toLowerCase()} (${analysis.fieldOrder}).`;
   const scanEvidence = scan ? `${metadataScan} ${scan.sampledWindows} windows / ${scan.sampledSeconds}s measured ${scan.topFirst + scan.bottomFirst} interlaced, ${scan.progressive} progressive, and ${scan.uncertain} uncertain frames.` : `${metadataScan} ${analysis.scanSample ?? 'No distributed cadence sample is stored for this source.'}`;
   const cadenceAgrees = Boolean(scan && scan.classification === analysis.scanType && scan.confidence === 'High');
-  const cadenceRecommendation = cadenceAgrees && analysis.scanType === 'Interlaced' ? 'Bwdif is a conservative starting point; QTGMC Slow produces visibly sharper output but costs more CPU. Compare both on a moving edge before committing.' : 'Leave cadence processing off until moving edges confirm combing or a repeated-field cadence.';
+  const cadenceRecommendation = cadenceAgrees && analysis.scanType === 'Interlaced' ? 'QTGMC 30 (single rate) is the gif-maker default and is visibly sharper; Bwdif is the fast choice for low-RAM PCs, and QTGMC 60 suits fast stage clips. Compare on a moving edge before committing.' : 'Leave cadence processing off until moving edges confirm combing or a repeated-field cadence.';
   const items: SourceGuidanceItem[] = [{ title: scan?.classification === 'Mixed or uncertain' ? 'Cadence needs review' : `${scan?.classification ?? analysis.scanType} cadence`, confidence: scan?.confidence ?? 'Low', evidence: scanEvidence, recommendation: cadenceRecommendation, check: 'Inspect motion, diagonal edges, and scene changes for combing, judder, or cadence shifts.' }];
   if (scan?.repeatedFields) items.push({ title: 'Possible repeated-field cadence', confidence: 'Low', evidence: `${scan.repeatedFields} repeated fields appeared in sampled windows. This alone does not confirm telecine.`, recommendation: 'Keep inverse telecine off unless a dedicated VFM/VDecimate check and playback both show a stable film cadence.', check: 'Step through motion and cuts; look for a consistent repeated-frame pattern rather than isolated duplicates.' });
   const timing = analysis.frameTiming;
@@ -438,9 +438,9 @@ export function sourceGuidanceItems(analysis: SourceAnalysis): SourceGuidanceIte
       analysis.banding !== undefined ? `banding ${analysis.banding}` : '',
     ].filter(Boolean).join(', ');
     const recommendation = analysis.banding !== undefined && analysis.banding >= 20 ? 'Strong banding was measured — self-tune enables Deband automatically. Verify in gradients and sky areas.' : analysis.banding !== undefined && analysis.banding >= 8 ? 'Mild banding was measured: enable Deband only if you can see it at full size.' : analysis.noise !== undefined && analysis.noise >= 12 ? 'High noise was measured: enable Denoise (Balanced).' : analysis.noise !== undefined && analysis.noise >= 8 ? 'Moderate noise was measured: enable Denoise (Fine detail).' : 'The measured noise and banding are low: leave cleanup off and let your eyes decide.';
-    items.push({ title: 'Detail treatment measured', confidence: 'Medium', evidence: `${measured} ${analysis.bandingNote ? `(${analysis.bandingNote})` : ''} from a distributed decode of ${analysis.width}x${analysis.height} frames.`, recommendation, check: 'Inspect faces, hair, text, gradients, and fast motion at 100% before enabling cleanup. Denoise adds implicit sharpening — avoid stacking both unless the output still looks soft.' });
+    items.push({ title: 'Detail treatment measured', confidence: 'Medium', evidence: `${measured} ${analysis.bandingNote ? `(${analysis.bandingNote})` : ''} from a distributed decode of ${analysis.width}x${analysis.height} frames.`, recommendation, check: 'Inspect faces, hair, text, gradients, and fast motion at 100% before enabling cleanup. Self-tune adds light denoise and sharpen by default; lower them if skin looks plastic or edges get bright halos.' });
   } else {
-    items.push({ title: 'Detail treatment requires your eyes', confidence: 'High', evidence: 'Resolution and container bitrate do not measure noise, sharpness, blocking, or banding reliably across different scenes.', recommendation: 'Denoise, sharpen, deband, Descale, and motion smoothing stay off until the shot visibly needs them.', check: 'Inspect faces, hair, text, gradients, and fast motion at 100% before enabling cleanup.' });
+    items.push({ title: 'Detail treatment requires your eyes', confidence: 'High', evidence: 'Resolution and container bitrate do not measure noise, sharpness, blocking, or banding reliably across different scenes.', recommendation: 'Self-tune adds light denoise and sharpen (the gif-maker default). Deband and motion smoothing stay off until the shot visibly needs them.', check: 'Inspect faces, hair, text, gradients, and fast motion at 100% before enabling cleanup.' });
   }
   return items;
 }
@@ -472,7 +472,7 @@ export function pixelAdvice(analysis: SourceAnalysis): string[] {
     analysis.height > 0 && analysis.height < 720 && `Source is ${analysis.width}×${analysis.height}. Processing cannot recover detail from a low-resolution original — keep sharpening gentle and avoid upscaling beyond the source dimensions.`,
     (analysis.openingIssue || analysis.freezeSample) && 'The decoder flagged a low-motion region. That is a review marker, not a defect: intentional stills and title cards are common. Play the region to confirm.',
     analysis.bitrate > 0 && analysis.bitrate < 1500 && analysis.height >= 720 && `The container bitrate is only ${Math.round(analysis.bitrate)} kbps for a ${analysis.height}p source. This may be a web rip or re-encode — expect compression artifacts; heavy cleanup can smear what little detail remains.`,
-    analysis.noise !== undefined && analysis.noise >= 8 && 'Denoise filters add implicit sharpening as a side effect. If denoise is enabled, keep dedicated sharpening low or off — stacking both produces rigid, oversharpened edges, especially on small subjects or distant shots.',
+    analysis.noise !== undefined && analysis.noise >= 8 && 'Self-tune pairs light denoise with light sharpening, as most gif makers do. If small subjects or distant shots look rigid or haloed, lower Sharpen first.',
     analysis.scanType === 'Interlaced' && cls === 'Interlaced' && hc && 'This source is interlaced. Without de-interlacing, only half the temporal resolution is accessible and combing will be visible on motion. QTGMC Slow produces visibly sharper output than Fast for quality-critical work.',
   ] as const).filter((n): n is string => typeof n === 'string');
 }
@@ -495,7 +495,7 @@ export interface SuggestedRecipe {
 //     recommended pick, so the two are never the same recipe in a different name.
 //   * An "As-is (no cleanup)" alternative is offered only when the recommended plan
 //     applies at least one fix — the editor may want the untouched source.
-export function suggestedRecipes(analysis: SourceAnalysis | undefined): SuggestedRecipe[] {
+export function suggestedRecipes(analysis: SourceAnalysis | undefined, recipe?: ClipRecipe): SuggestedRecipe[] {
   if (!analysis) {
     return [{ name: 'Recommended', confidence: 'High', why: 'No source analysis available yet — run the source check to get evidence-based suggestions.', patch: {}, recommended: true }];
   }
@@ -503,7 +503,7 @@ export function suggestedRecipes(analysis: SourceAnalysis | undefined): Suggeste
     name: 'Recommended',
     confidence: 'High',
     why: 'Derived from the measured cadence, banding, and noise evidence.',
-    patch: suggestedRecipePatch(analysis),
+    patch: suggestedRecipePatch(analysis, recipe),
     recommended: true,
   };
   const out = [primary];
@@ -516,12 +516,9 @@ export function suggestedRecipes(analysis: SourceAnalysis | undefined): Suggeste
 
   const recommendedDeinterlace = (primary.patch.deinterlace ?? 'Off') as DeinterlaceChoice;
   if (genuinelyInterlaced && recommendedDeinterlace !== 'Off') {
-    // Offer the alternative deinterlace that is genuinely different from the pick.
-    const alt: DeinterlaceChoice = recommendedDeinterlace === 'Bwdif' ? 'QTGMC Quality' : 'Bwdif';
-    const altWhy = alt === 'QTGMC Quality'
-      ? 'Interpolates motion for a smoother result; use when you want a progressive, high-quality master and the extra CPU cost is fine.'
-      : 'Same-rate, conservative deinterlace — no motion interpolation. The safe starting point when the source rate should be preserved.';
-    out.push({ name: alt === 'QTGMC Quality' ? 'QTGMC Quality' : 'Bwdif (hold rate)', confidence: 'High', why: altWhy, patch: { deinterlace: alt } });
+    // Tumblr tutorials: QTGMC 30 by default, 60 for stages / small widths / very short clips.
+    out.push({ name: 'QTGMC 60', confidence: 'High', why: 'Double rate: smoother motion for fast stage clips, 268/177-wide gifs, and very short clips. Twice the frames and more CPU.', patch: { deinterlace: 'QTGMC Quality' } });
+    out.push({ name: 'Bwdif (fast)', confidence: 'High', why: 'Same-rate and much lighter than QTGMC — the pick for low-RAM or slow PCs. Slightly softer on moving edges.', patch: { deinterlace: 'Bwdif' } });
   }
 
   // The recommended plan "applies a fix" when it enables any cleanup beyond the load.
@@ -538,28 +535,30 @@ export function suggestedRecipes(analysis: SourceAnalysis | undefined): Suggeste
   return out;
 }
 
-export function suggestedRecipePatch(analysis: SourceAnalysis): Partial<ClipRecipe> {
+export function suggestedRecipePatch(analysis: SourceAnalysis, recipe?: ClipRecipe): Partial<ClipRecipe> {
   const confirmedInterlace = analysis.scanType === 'Interlaced' && analysis.scanEvidence?.classification === 'Interlaced' && analysis.scanEvidence.confidence === 'High';
   const banding = analysis.banding ?? 0;
   // Methodology (from the 13 footage-type tutorials): cleanup is only auto-enabled when the
   // brain's distributed decode measured the defect, so the auto recipe is evidence-based and
   // never over-processes a clean source.
   const deband = banding >= 20;
-  // Always apply at least a safe baseline: community consensus is that VS should always do
-  // *something*. Fine detail is the gentlest tier; it carries implicit sharpening so dedicated
-  // sharpening stays off unless denoise is off (which only the explicit As-is alternative does).
-  const denoise = analysis.noise && analysis.noise >= 12 ? 'Balanced' : 'Fine detail';
-  const sharpen = 'Off' as const;
+  // Tumblr tutorials (47 of 63 denoise by default, ~45 sharpen almost every gif): light BM3D
+  // scaled by measured noise (sigma = 2x strength: ~1.5 clean, ~3 very noisy), plus light CAS
+  // scaled down for small widths and after Debilinear (already sharp). Restoration is left to
+  // the size choice (Tumblr presets pick Debilinear), so it isn't in this patch.
+  const noise = analysis.noise;
+  const denoise = noise !== undefined && noise >= 12 ? 'Balanced' : 'Fine detail';
+  const width = recipe ? outputDimensions(recipe, analysis.width, analysis.height).width : Infinity;
+  const sharpenStrength = (width <= 300 ? 0.3 : 0.45) * (recipe && recipe.restoration !== 'Off' ? 0.7 : 1);
   return {
     look: 'Custom',
     denoise,
-    denoiseStrength: denoise === 'Fine detail' ? 0.9 : denoise === 'Balanced' ? 0.8 : 0,
-    sharpen,
-    sharpenStrength: 0,
-    restoration: 'Off',
+    denoiseStrength: noise === undefined ? 0.9 : Math.round(Math.min(1.5, Math.max(0.75, 0.7 + noise / 20)) * 100) / 100,
+    sharpen: 'Natural',
+    sharpenStrength: Math.round(sharpenStrength * 100) / 100,
     deband,
     motion: 'Original',
-    deinterlace: confirmedInterlace ? 'Bwdif' : 'Off',
+    deinterlace: confirmedInterlace ? 'QTGMC 30' : 'Off',
     fieldOrder: /tt|tb/i.test(analysis.fieldOrder) ? 'Top first' : /bb|bt/i.test(analysis.fieldOrder) ? 'Bottom first' : 'Auto',
     colorManagement: analysis.hdr === 'HDR PQ' ? 'HDR PQ to SDR' : analysis.hdr === 'HDR HLG' ? 'HDR HLG to SDR' : /601|smpte170m/i.test(analysis.colorSpace) ? 'Convert 601 to 709' : 'Auto',
   };
@@ -600,7 +599,7 @@ const isCleanEvidence = (e: PixelEvidence) => e.combPixels < COMB_INTERLACED && 
  * Translate measured pixel evidence into candidate settings. Each defect is judged on its
  * own — noise no longer vetoes deinterlace/deband (the old logic did, so almost everything
  * ended up "denoise only").
- * `baseline` adds the safe default (light denoise, or sharpen for a soft source) that the
+ * `baseline` adds the safe default (light sharpen, plus light denoise unless soft) that the
  * first pick gets; later loop rounds measure an already-processed preview and only add fixes
  * the pixels still demand.
  */
@@ -613,7 +612,7 @@ export function previewSettingsForEvidence(evidence: PixelEvidence, baseline = t
     deinterlace: interlaced,
     deband: banded,
     denoise: noisy || (baseline && !soft && !banded),
-    sharpen: baseline && soft,
+    sharpen: baseline,
   };
 }
 
@@ -660,14 +659,15 @@ export async function runPreviewLoop(
 }
 
 /** Convert a converged PreviewSettings into the partial ClipRecipe patch to apply. */
-export function previewSettingsToRecipePatch(settings: PreviewSettings): Partial<ClipRecipe> {
+/** `brain` (suggestedRecipePatch) supplies the strengths, so self-tune decides on/off only. */
+export function previewSettingsToRecipePatch(settings: PreviewSettings, brain: Partial<ClipRecipe> = {}): Partial<ClipRecipe> {
   return {
-    deinterlace: settings.deinterlace ? 'Bwdif' : 'Off',
+    deinterlace: settings.deinterlace ? 'QTGMC 30' : 'Off',
     deband: settings.deband,
-    denoise: settings.denoise ? 'Balanced' : 'Off',
-    denoiseStrength: settings.denoise ? 0.8 : 0,
+    denoise: settings.denoise ? brain.denoise ?? 'Balanced' : 'Off',
+    denoiseStrength: settings.denoise ? brain.denoiseStrength ?? 0.8 : 0,
     sharpen: settings.sharpen ? 'Natural' : 'Off',
-    sharpenStrength: settings.sharpen ? 0.5 : 0,
+    sharpenStrength: settings.sharpen ? brain.sharpenStrength ?? 0.45 : 0,
   };
 }
 
@@ -742,6 +742,9 @@ export function fitCropToAspect(recipe: ClipRecipe, sourceWidth: number, sourceH
     masterSize: 'Custom',
     masterWidth: pixels[0],
     masterHeight: pixels[1],
+    // Tumblr tutorials shrink to gif size with Debilinear (whole frame, then crop), not Lanczos.
+    // ponytail: at 4x+ shrink this is just a sharp downscaler that can alias; switch back per clip if edges stair-step.
+    ...(presetSize && { restoration: 'Debilinear' as const }),
   };
 }
 

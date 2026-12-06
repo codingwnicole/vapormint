@@ -145,7 +145,7 @@ BestSource is designed for frame-accurate access and can expose FFmpeg logging, 
 
 ### P0 — prevent harmful automatic choices
 
-1. Make `Apply Suggested Settings` preserve detail by default: denoise Off, sharpen Off, deband Off, restoration Off, motion Original. Let named Looks opt into aesthetic cleanup.
+1. ~~Suggested settings preserve detail by default (denoise/sharpen Off).~~ Superseded Dec 2026 by the tumblr-tutorial survey (91 posts): 47 of 63 denoise by default and almost all sharpen, so the brain keeps a light BM3D scaled by measured noise and a light CAS scaled by gif width. Deband, motion, and IVTC stay evidence-only. Tumblr sizes default to Debilinear (descale-then-crop), and confirmed interlacing gets single-rate QTGMC.
 2. Do not auto-select Bwdif from `field_order` metadata alone. Require corroborating multi-window `idet`; otherwise show a review prompt.
 3. Replace frame-rate-tag disagreement with decoded timestamp analysis. Label sampled versus full-scan results.
 4. Keep untagged color as Unknown. Only auto-suggest PQ/HLG tone mapping from the corresponding transfer tag, and 601→709 from explicit 601-family metadata.

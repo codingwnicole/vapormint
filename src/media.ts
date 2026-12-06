@@ -478,6 +478,8 @@ export function compileVapourSynthScript(request: ExportRequest) {
   if (recipe.deinterlace === 'Off') lines.push('# Progressive workflow: deinterlacing is disabled.');
   if (recipe.deinterlace === 'Bwdif') lines.push(`clip = core.bwdif.Bwdif(clip, field=${topField ? 1 : 0})`);
   if (recipe.deinterlace === 'Bwdif 2×') lines.push(`clip = core.bwdif.Bwdif(clip, field=${topField ? 3 : 2})`);
+  // Single rate (tutorials' "QTGMC 30"): the light preset, every other field-frame kept.
+  if (recipe.deinterlace === 'QTGMC 30') lines.push(`clip = QTempGaussMC(prefilter_tr=1, analyze_refine=0, basic_tr=1, final_tr=0).deinterlace(clip, tff=${topField ? 'True' : 'False'})[::2]`);
   if (recipe.deinterlace === 'QTGMC Balanced') lines.push(`clip = QTempGaussMC(prefilter_tr=1, analyze_refine=0, basic_tr=1, final_tr=0).deinterlace(clip, tff=${topField ? 'True' : 'False'})`);
   if (recipe.deinterlace === 'QTGMC Quality') lines.push(`clip = QTempGaussMC().deinterlace(clip, tff=${topField ? 'True' : 'False'})`);
   if (recipe.deinterlace === 'Inverse Telecine') lines.push('original = clip', 'match_input = core.resize.Bicubic(original, format=vs.YUV420P8)', `matched = core.vivtc.VFM(match_input, order=${topField ? 1 : 0}, field=2, mode=1, clip2=original)`, 'clip = core.vivtc.VDecimate(matched)');
@@ -562,7 +564,7 @@ function compatibilityFilters(request: ExportRequest) {
   const cropHeight = Math.max(0.02, 1 - recipe.cropTop - recipe.cropBottom);
   // Same order as the VapourSynth script: cadence → rotate → crop (crop fractions are of the rotated frame).
   const parity = recipe.fieldOrder === 'Bottom first' ? 'bff' : recipe.fieldOrder === 'Top first' ? 'tff' : 'auto';
-  if (recipe.deinterlace === 'Bwdif') filters.push(`bwdif=mode=send_frame:parity=${parity}:deint=all`);
+  if (recipe.deinterlace === 'Bwdif' || recipe.deinterlace === 'QTGMC 30') filters.push(`bwdif=mode=send_frame:parity=${parity}:deint=all`);
   if (['Bwdif 2×', 'QTGMC Balanced', 'QTGMC Quality'].includes(recipe.deinterlace)) filters.push(`bwdif=mode=send_field:parity=${parity}:deint=all`);
   if (recipe.deinterlace === 'Inverse Telecine') filters.push(`fieldmatch=order=${parity === 'bff' ? 'bff' : 'tff'}`, 'decimate');
   if (recipe.rotation === 90) filters.push('transpose=clock');
@@ -595,7 +597,7 @@ function compatibilityArguments(request: ExportRequest, outputPath: string) {
 
 function compatibilityReason(recipe: ClipRecipe, failure: string) {
   return [failure,
-    recipe.deinterlace.startsWith('QTGMC') && 'QTGMC was replaced by FFmpeg Bwdif at double field rate.',
+    recipe.deinterlace.startsWith('QTGMC') && `QTGMC was replaced by FFmpeg Bwdif at ${recipe.deinterlace === 'QTGMC 30' ? 'single' : 'double'} field rate.`,
     recipe.deinterlace === 'Inverse Telecine' && 'VFM/VDecimate was replaced by fieldmatch/decimate.',
     recipe.restoration !== 'Off' && 'Descale restoration was replaced by Lanczos.',
     recipe.denoise !== 'Off' && 'BM3D was replaced by HQDN3D/NLMeans.',
@@ -766,8 +768,8 @@ export async function tunePreview(request: ExportRequest, settings: PreviewSetti
     denoise: settings.denoise ? 'Balanced' : 'Off',
     denoiseStrength: settings.denoise ? 0.8 : clip.recipe.denoiseStrength,
     deband: settings.deband,
-    sharpen: settings.sharpen ? 'Natural' : 'Off',
-    sharpenStrength: settings.sharpen ? 0.5 : clip.recipe.sharpenStrength,
+    // Sharpening is a look, not a defect fix; keep it out of the measured preview so it can't read as noise.
+    sharpen: 'Off',
     // Measure the processing at source resolution, not after shrinking to e.g. 268×150:
     // downscaling inflates neighbour-diff, so tiny outputs always read "noisy" → denoise only.
     masterSize: 'Source',
