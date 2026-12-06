@@ -131,12 +131,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    Promise.all([window.cuttingFloor.loadWorkspace(), window.cuttingFloor.runtimeStatus()]).then(([workspace, tools]) => {
+    // Only Settings shows the tool check (it starts every tool + VapourSynth), so it doesn't hold up the first screen.
+    window.cuttingFloor.runtimeStatus().then(setRuntime).catch(() => { /* Settings keeps showing tools as missing. */ });
+    window.cuttingFloor.loadWorkspace().then((workspace) => {
       setSession(workspace.session);
       setProjects(workspace.projects);
       setPreferences(workspace.preferences);
       setShowWelcome(!workspace.preferences.onboardingComplete);
-      setRuntime(tools);
       setSelectedClipId(workspace.session.clips[0]?.id);
       loaded.current = true;
     }).catch((error: Error) => { setLoadingError(error.message); reportError(error); });
@@ -639,7 +640,7 @@ export default function App() {
       {view === 'find' && <FindMoments
         session={session} activeSource={activeSource} video={video} playhead={playhead} markIn={markIn} markOut={markOut}
         speed={speed} muted={muted} queueCollapsed={queueCollapsed} queueFilter={queueFilter} status={status} onImport={() => importVideos('files')} onSeek={seek} scrubbing={scrubbing}
-        onTime={(value) => { if (scrubbing.current) return; setPlayhead(value); const progressValue = duration ? value / duration : 0; if (Math.abs((activeSource?.progress ?? 0) - progressValue) > 0.002) setSession({ ...session, sources: session.sources.map((source) => source.id === activeSource?.id ? { ...source, progress: progressValue } : source) }); }} onMarkIn={() => { setMarkIn(playhead); setStatus(`Mark In set at ${formatTime(playhead)}`); }} onMarkOut={() => { setMarkOut(playhead); setStatus(`Mark Out set at ${formatTime(playhead)}`); }} onQueue={queueClip}
+        onTime={(value) => { if (scrubbing.current) return; setPlayhead(value); const progressValue = duration ? value / duration : 0; const moved = Math.abs((activeSource?.progress ?? 0) - progressValue) * duration; /* ponytail: every save rewrites the project file, so record progress per 10 s of playback (or at the end) */ if (moved >= 10 || (moved > 0 && value >= duration)) setSession({ ...session, sources: session.sources.map((source) => source.id === activeSource?.id ? { ...source, progress: progressValue } : source) }); }} onMarkIn={() => { setMarkIn(playhead); setStatus(`Mark In set at ${formatTime(playhead)}`); }} onMarkOut={() => { setMarkOut(playhead); setStatus(`Mark Out set at ${formatTime(playhead)}`); }} onQueue={queueClip}
         onSpeed={(next) => { setSpeed(next); if (video.current) video.current.playbackRate = next; }}
         onToggleMute={() => setMuted((value) => !value)} onFilter={setQueueFilter} onJoin={joinRanges} onResetCompleted={resetCompleted} onClearUnfinished={clearUnfinished} onMarkUnfinished={markUnfinished} onExportAll={exportAll} exportingCount={batchProgress?.total ?? 0} batchProgress={batchProgress}
         onToggleReviewed={() => setSession({ ...session, sources: session.sources.map((source) => source.id === activeSource?.id ? { ...source, finished: !source.finished } : source) })}

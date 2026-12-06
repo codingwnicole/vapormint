@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { access, mkdir, mkdtemp, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { constants, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -457,7 +457,9 @@ export function compileVapourSynthScript(request: ExportRequest) {
     'import vapoursynth as vs',
   ];
   if (recipe.deinterlace.startsWith('QTGMC')) lines.push('from vsdeinterlace import QTempGaussMC');
-  lines.push('core = vs.core', `clip = core.bs.VideoSource(source=${py(source.sourcePath)}, cachemode=1)`, 'if clip.format.color_family == vs.RGB:', `    clip = core.resize.Spline36(clip, format=vs.YUV444P16, matrix_s=${py(matrix)})`, '# Cadence/deinterlace runs before trimming so neighboring frames remain available.');
+  // ponytail: VapourSynth's default frame cache is 4 GB; a quarter of RAM (1–4 GB) keeps low-RAM PCs out of swap.
+  const cacheMb = Math.min(4096, Math.max(1024, Math.round(totalmem() / 4 / 2 ** 20)));
+  lines.push('core = vs.core', `core.max_cache_size = ${cacheMb}`, `clip = core.bs.VideoSource(source=${py(source.sourcePath)}, cachemode=1)`, 'if clip.format.color_family == vs.RGB:', `    clip = core.resize.Spline36(clip, format=vs.YUV444P16, matrix_s=${py(matrix)})`, '# Cadence/deinterlace runs before trimming so neighboring frames remain available.');
   if (recipe.deinterlace === 'Off') lines.push('# Progressive workflow: deinterlacing is disabled.');
   if (recipe.deinterlace === 'Bwdif') lines.push(`clip = core.bwdif.Bwdif(clip, field=${topField ? 1 : 0})`);
   if (recipe.deinterlace === 'Bwdif 2×') lines.push(`clip = core.bwdif.Bwdif(clip, field=${topField ? 3 : 2})`);
@@ -472,7 +474,8 @@ export function compileVapourSynthScript(request: ExportRequest) {
     `first = max(0, int(round(${clip.start.toFixed(9)} * fps)))`,
     `last = min(clip.num_frames, max(first + 1, int(round(${clip.end.toFixed(9)} * fps))))`,
     'clip = clip[first:last]',
-    'clip = core.resize.Spline36(clip, format=vs.YUV444PS)',
+    // Float (2× the memory of 16-bit) only where Descale needs it.
+    `clip = core.resize.Spline36(clip, format=vs.YUV444P${recipe.restoration === 'Off' ? '16' : 'S'})`,
     `crop_left = clip.width * ${recipe.cropLeft.toFixed(9)}`,
     `crop_top = clip.height * ${recipe.cropTop.toFixed(9)}`,
     `crop_width = max(2, int(round(clip.width * ${widthRatio.toFixed(9)})) // 2 * 2)`,

@@ -32,6 +32,8 @@ import json
 import os
 import statistics
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
@@ -70,6 +72,7 @@ def _run(cmd: List[str], timeout_s: float) -> subprocess.CompletedProcess:
         raise DecodeError("decode timeout") from exc
 
 
+@lru_cache(maxsize=None)
 def probe_dims(ffprobe_bin: str, path: str) -> Tuple[int, int]:
     out = _run([ffprobe_bin, "-v", "error", "-select_streams", "v:0",
                 "-show_entries", "stream=width,height", "-of", "json", path], 30.0)
@@ -277,18 +280,27 @@ def analyze(ffmpeg: str, path: str, duration_s: float, fps: float,
     # ---- spread pass (comb / banding / noise medians) ----
     target = max(MIN_SAMPLES, min(total_frames, MAX_SAMPLES)) if total_frames else MIN_SAMPLES
     spread_seconds = clip_seconds if clip_seconds > 0 else 0.0
-    # Thin the sampled frames across the (clip or whole-file) timeline: decode
-    # only 1 in `k` frames so a 1-hour clip still costs ~MAX_SAMPLES frames of
-    # Python math instead of the first N.
-    available = int(round(spread_seconds * max(fps, 1.0))) if spread_seconds > 0 else total_frames
-    k = max(1, (available // target) if (available and target) else 1)
-    select = f"not(mod(n,{k}))" if k > 1 else None
-    try:
-        raw, W, H, _scale = _decode_luma(ffmpeg, path, clip_start, spread_seconds,
-                                         target, Y_ANALYSIS_W, select)
-        frames = _frames_from(raw, W, H)
-    except DecodeError:
-        frames = []
+    span = spread_seconds or max(duration_s, 0.0)
+    # Seek to `target` evenly spaced points (one frame each, 4 at a time).
+    # A select='not(mod(n,k))' decode piped to rawvideo duplicates frame 0 to
+    # keep CFR, so every "sample" was the opening frame; passthrough would fix
+    # that but decode the whole file.
+    def grab(t: float) -> List[Frame]:
+        try:
+            raw, W, H, _ = _decode_luma(ffmpeg, path, t, 0.0, 1, Y_ANALYSIS_W)
+            return _frames_from(raw, W, H)
+        except DecodeError:
+            return []
+    if span > 0:
+        starts = [clip_start + span * (i + 0.5) / target for i in range(target)]
+        with ThreadPoolExecutor(4) as pool:
+            frames = [f for got in pool.map(grab, starts) for f in got]
+    else:
+        try:
+            raw, W, H, _ = _decode_luma(ffmpeg, path, clip_start, 0.0, target, Y_ANALYSIS_W)
+            frames = _frames_from(raw, W, H)
+        except DecodeError:
+            frames = []
     if not frames:
         raise DecodeError("no luma frames decoded for the spread pass")
     for f in frames:
