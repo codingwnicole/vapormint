@@ -55,10 +55,20 @@ const nav: Array<[ViewName, string]> = [
 
 const welcomeSteps = [
   { eyebrow: 'WELCOME', title: 'The moments worth keeping.', symbol: '◇', body: 'Vapormint is a local video processor. Import a file, a folder, or a link. Your originals are never touched — every edit lives in the project.', note: 'All processing runs locally with the bundled VapourSynth toolchain.' },
-  { eyebrow: 'STEP 1 · FIND', title: 'Review, then cut.', symbol: '⌕', body: 'Play the source. Scrub the timeline, step frame by frame, set In and Out points, and add the range to the queue.', note: 'Space play · ← → frame · Shift+← → second · I / O mark · Enter queue' },
-  { eyebrow: 'STEP 2 · PROCESS', title: 'Frame it. Self-tune does the rest.', symbol: '▱', body: 'Pick a Tumblr size and select a clip. Self-tune measures a short preview and sets the recipe for you: deinterlace and deband only when it finds combing or banding, plus the light denoise and sharpen gif makers use on almost every gif.', note: 'Every setting self-tune changed is marked ✦ with the reason. Change anything you like, then export.' },
+  { eyebrow: 'STEP 1 · FIND', title: 'Review, then cut.', symbol: '⌕', body: 'Play the source. Scrub the timeline, step frame by frame, set In and Out points, and add the range to the queue. Self-tune starts on each clip right away.', note: 'Space play · ← → frame · Shift+← → second · I / O mark · Enter queue' },
+  { eyebrow: 'STEP 2 · PROCESS', title: 'Frame it. Self-tune does the rest.', symbol: '▱', body: 'Self-tune works in the background while you clip, so recipes are ready when you get here. Pick a Tumblr size under Composition ratio and it adjusts. It sets deinterlace and deband only when it finds combing or banding, plus the light denoise and sharpen gif makers use on almost every gif.', note: 'Every setting self-tune changed is tagged AUTO, with the reason. Change anything you like, then export.' },
   { eyebrow: 'STEP 3 · EXPORT', title: 'One click. Watch it render.', symbol: '↗', body: 'Pick the output folder and export. Progress, elapsed time, and the active phase stay visible. Stop removes incomplete work without touching finished files.', note: 'Strict mode never silently swaps a codec. Optional PNG extraction comes from the processed master.' },
 ] as const;
+
+const framingKeys = new Set(['cropTop', 'cropBottom', 'cropLeft', 'cropRight', 'aspectPreset', 'customRatioWidth', 'customRatioHeight', 'masterSize', 'masterWidth', 'masterHeight', 'restoration', 'rotation']);
+const lookOnly = (recipe: ClipRecipe) => JSON.stringify(Object.entries(recipe).filter(([key]) => !framingKeys.has(key)));
+/** A clip nobody tuned or styled gets the brain's recipe from the source scan; anything touched is left alone. */
+const untouched = (clip: SessionClip) => !clip.completed && !clip.selfTuned && !clip.preserveImportedRecipe && lookOnly(clip.recipe) === lookOnly(defaultRecipe());
+const withBrain = (clip: SessionClip, source: StudioSource): SessionClip => {
+  if (!untouched(clip)) return clip;
+  const patch = suggestedRecipePatch(source.sourceAnalysis, clip.recipe);
+  return { ...clip, recipe: { ...clip.recipe, ...patch }, selfTuned: patch };
+};
 
 // Why each self-tune result is on; shown in the result list.
 const fixWhy: Record<string, string> = {
@@ -104,9 +114,11 @@ export default function App() {
   const [preferences, setPreferences] = useState<StudioPreferences>();
   const [exportRootOverride, setExportRootOverride] = useState<string>();
   const [exportStartedAt, setExportStartedAt] = useState<number>();
-  const [tuning, setTuning] = useState(false);
+  // The clip self-tune is working on (background queue or Re-tune); one at a time keeps low-RAM PCs responsive.
+  const [tuningClipId, setTuningClipId] = useState<string>();
+  const tuneAttempted = useRef(new Set<string>());
   const [tuneStatus, setTuneStatus] = useState('');
-  const [tuneResult, setTuneResult] = useState<{ converged: boolean; rounds: number; fixes: string[] } | null>(null);
+  const [tuneResults, setTuneResults] = useState<Record<string, { converged: boolean; rounds: number; fixes: string[] }>>({});
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; message: string } | null>(null);
   const [taskStartedAt, setTaskStartedAt] = useState<number>();
   const [taskKind, setTaskKind] = useState<'download' | 'import'>();
@@ -409,10 +421,30 @@ export default function App() {
     setSession((current) => current ? { ...current, clips: current.clips.map((clip) => clip.id === clipId ? { ...clip, ...patch } : clip) } : current);
   };
 
-  const updateRecipe = (patch: Partial<ClipRecipe>) => {
-    if (!selectedClip) return;
-    const clipId = selectedClip.id;
-    setSession((current) => current ? { ...current, clips: current.clips.map((clip) => clip.id === clipId ? readyWithRecipe(clip, { ...clip.recipe, ...patch }) : clip) } : current);
+  const updateRecipe = (patch: Partial<ClipRecipe>, clipId = selectedClip?.id) => {
+    if (!clipId) return;
+    setSession((current) => current ? { ...current, clips: current.clips.map((clip) => {
+      if (clip.id !== clipId) return clip;
+      let recipe = { ...clip.recipe, ...patch };
+      let selfTuned = clip.selfTuned;
+      // Self-tuned sharpen follows crop/size/rotation changes until the user sets it by hand.
+      const source = current.sources.find((item) => item.id === clip.sourceId);
+      const followsSize = source && clip.recipe.sharpen !== 'Off' && selfTuned?.sharpenStrength === clip.recipe.sharpenStrength && (patch.sharpenStrength ?? clip.recipe.sharpenStrength) === clip.recipe.sharpenStrength;
+      if (followsSize) {
+        const sharpenStrength = suggestedRecipePatch(source.sourceAnalysis, recipe).sharpenStrength;
+        recipe = { ...recipe, sharpenStrength };
+        selfTuned = { ...selfTuned, sharpenStrength };
+      }
+      return { ...readyWithRecipe(clip, recipe), selfTuned };
+    }) } : current);
+  };
+
+  // Clips never opened in Process (so never self-tuned) still export with the brain's recipe.
+  const ensureBrain = (clips: SessionClip[]) => {
+    const out = clips.map((clip) => { const source = session?.sources.find((item) => item.id === clip.sourceId); return source ? withBrain(clip, source) : clip; });
+    const changed = new Map(out.filter((clip, index) => clip !== clips[index]).map((clip) => [clip.id, clip]));
+    if (changed.size) setSession((current) => current ? { ...current, clips: current.clips.map((clip) => changed.get(clip.id) ?? clip) } : current);
+    return out;
   };
 
   const applyRecipeToOtherClips = () => {
@@ -420,7 +452,9 @@ export default function App() {
     const count = session.clips.filter((clip) => clip.id !== selectedClip.id && !clip.completed).length;
     if (!count) return;
     setUndo({ session, selectedClipId });
-    setSession({ ...session, clips: session.clips.map((clip) => clip.id === selectedClip.id || clip.completed ? clip : readyWithRecipe(clip, { ...selectedClip.recipe })) });
+    // Cadence and color belong to the source, so clips from another source keep the brain's pick for theirs.
+    const own = (clip: SessionClip) => { const source = clip.sourceId === selectedClip.sourceId ? undefined : session.sources.find((item) => item.id === clip.sourceId); if (!source) return {}; const brain = suggestedRecipePatch(source.sourceAnalysis, clip.recipe); return { deinterlace: brain.deinterlace, fieldOrder: brain.fieldOrder, colorManagement: brain.colorManagement }; };
+    setSession({ ...session, clips: session.clips.map((clip) => clip.id === selectedClip.id || clip.completed ? clip : readyWithRecipe(clip, { ...selectedClip.recipe, ...own(clip) })) });
     setNotice({ kind: 'info', message: `Recipe copied to ${count} unfinished clip${count === 1 ? '' : 's'}.` });
     setStatus(`Recipe copied to ${count} unfinished clip${count === 1 ? '' : 's'}`);
   };
@@ -473,17 +507,19 @@ export default function App() {
   });
 
   const exportSelected = async () => {
-    if (!selectedClip || !preferences || !session || busy || tuning) return;
+    if (!selectedClip || !preferences || !session || busy) return;
     const source = session?.sources.find((item) => item.id === selectedClip.sourceId);
     if (!source) return setStatus('The source for this clip is unavailable.');
+    if (tuningClipId) await window.cuttingFloor.cancelTune(); // untuned clips export with the brain recipe
     const projectId = session.id;
     const clipId = selectedClip.id;
-    const exportedRecipe = selectedClip.recipe;
+    const [clip] = ensureBrain([selectedClip]);
+    const exportedRecipe = clip.recipe;
     try {
       setProgress({ clipId: selectedClip.id, percent: 0, message: 'Preparing export' });
       setExportStartedAt(Date.now());
       setStatus('Starting VapourSynth…');
-      const completed = await window.cuttingFloor.exportClip({ source, clip: selectedClip, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath });
+      const completed = await window.cuttingFloor.exportClip({ source, clip, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath });
       if (completed) {
         const latestClip = sessionRef.current?.id === projectId ? sessionRef.current.clips.find((clip) => clip.id === clipId) : undefined;
         const recipeChanged = Boolean(latestClip && JSON.stringify(latestClip.recipe) !== JSON.stringify(exportedRecipe));
@@ -502,26 +538,28 @@ export default function App() {
     } finally { setExportStartedAt(undefined); }
   };
 
-  const tuneSelected = async () => {
-    if (!selectedClip || !preferences || !session || busy || tuning) return;
-    const source = session?.sources.find((item) => item.id === selectedClip.sourceId);
-    if (!source) return setStatus('The source for this clip is unavailable.');
-    const clipId = selectedClip.id;
+  const tuneClip = async (clipId: string, manual: boolean) => {
+    const target = sessionRef.current?.clips.find((clip) => clip.id === clipId);
+    if (!target || !preferences || !session || busy || tuningClipId) return;
+    const source = session.sources.find((item) => item.id === target.sourceId);
+    if (!source) { if (manual) setStatus('The source for this clip is unavailable.'); return; }
+    tuneAttempted.current.add(clipId);
+    const initialEvidence = { combPixels: source.sourceAnalysis.combPixels ?? 0, distinctLumaLevels: source.sourceAnalysis.distinctLumaLevels ?? 256, neighborDiff: source.sourceAnalysis.noise ?? 0 };
+    // Strengths use the recipe as it is when tuning finishes (the size may change mid-tune).
+    const brainNow = () => suggestedRecipePatch(source.sourceAnalysis, sessionRef.current?.clips.find((clip) => clip.id === clipId)?.recipe ?? target.recipe);
     const stop = window.cuttingFloor.onPreviewTuneProgress((prog) => setTuneStatus(prog.message));
     try {
-      setTuning(true);
+      setTuningClipId(clipId);
       setTuneStatus('Rendering first preview');
-      setTuneResult(null);
       let round = 0;
       const renderAndAnalyze = async (settings: PreviewSettings) => {
         round += 1;
         setTuneStatus(`Round ${round} · rendering preview`);
-        return window.cuttingFloor.tunePreview({ source, clip: selectedClip, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath }, settings);
+        return window.cuttingFloor.tunePreview({ source, clip: target, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath }, settings);
       };
-      const initialEvidence = { combPixels: source.sourceAnalysis.combPixels ?? 0, distinctLumaLevels: source.sourceAnalysis.distinctLumaLevels ?? 256, neighborDiff: source.sourceAnalysis.noise ?? 0 };
       const result = await runPreviewLoop(previewSettingsForEvidence(initialEvidence), 5, renderAndAnalyze);
-      const patch = previewSettingsToRecipePatch(result.settings, suggestedRecipePatch(source.sourceAnalysis, selectedClip.recipe));
-      updateRecipe(patch);
+      const patch = previewSettingsToRecipePatch(result.settings, brainNow());
+      updateRecipe(patch, clipId);
       updateClip(clipId, { selfTuned: patch });
       // Update the source's pixel evidence so Source Guidance reflects what
       // self-tune actually measured on rendered preview pixels.
@@ -531,18 +569,36 @@ export default function App() {
         setSession((current) => current ? { ...current, sources: current.sources.map((s) => s.id === srcId ? { ...s, sourceAnalysis: { ...s.sourceAnalysis, combPixels: lastAnalysis.evidence.combPixels, distinctLumaLevels: lastAnalysis.evidence.distinctLumaLevels, noise: lastAnalysis.evidence.neighborDiff } } : s) } : current);
       }
       const fixes = Object.entries({ deinterlace: result.settings.deinterlace, deband: result.settings.deband, denoise: result.settings.denoise, sharpen: result.settings.sharpen }).filter(([, on]) => on).map(([k]) => k);
-      setTuneResult({ converged: result.converged, rounds: result.rounds.length, fixes });
+      setTuneResults((current) => ({ ...current, [clipId]: { converged: result.converged, rounds: result.rounds.length, fixes } }));
       setTuneStatus(result.converged ? `Converged after ${result.rounds.length} round${result.rounds.length === 1 ? '' : 's'}` : `Stopped after ${result.rounds.length} rounds (no further improvement)`);
-      setStatus(fixes.length ? `Self-tune set: ${fixes.join(', ')}. Ready to export.` : 'Self-tune found nothing to add. Ready to export.');
+      if (manual) setStatus(fixes.length ? `Self-tune set: ${fixes.join(', ')}. Ready to export.` : 'Self-tune found nothing to add. Ready to export.');
     } catch (error) {
       if (isAbort(error)) setTuneStatus('Self-tune cancelled');
-      else reportError(error);
-    } finally { stop(); setTuning(false); setTuneStatus(''); }
+      else {
+        // Never leave the clip unprocessed: fall back to the source scan's recipe.
+        const patch = previewSettingsToRecipePatch(previewSettingsForEvidence(initialEvidence), brainNow());
+        updateRecipe(patch, clipId);
+        updateClip(clipId, { selfTuned: patch });
+        if (manual) reportError(`Self-tune couldn't render a preview, so the recipe was set from the source scan instead. ${errorMessage(error)}`);
+        else console.warn('[self-tune] preview failed; used the source-scan recipe', error);
+      }
+    } finally { stop(); setTuningClipId(undefined); setTuneStatus(''); }
   };
 
+  // Background self-tune: every untouched clip gets tuned as soon as it lands in the queue, one at a
+  // time, the selected clip first, paused while an export or import runs. Size picked later is
+  // handled by updateRecipe (self-tuned sharpen follows the size).
+  useEffect(() => {
+    if (!session || !preferences || busy || tuningClipId) return;
+    const candidates = session.clips.filter((clip) => untouched(clip) && !tuneAttempted.current.has(clip.id) && session.sources.some((item) => item.id === clip.sourceId && !item.missing));
+    const next = candidates.find((clip) => clip.id === selectedClipId) ?? candidates[0];
+    if (next) void tuneClip(next.id, false);
+  }, [session?.clips, busy, tuningClipId, selectedClipId, preferences]);
+
   const exportAll = async () => {
-    if (!session || !preferences || busy || tuning) return;
-    const readyClips = session.clips.filter((clip) => !clip.completed);
+    if (!session || !preferences || busy) return;
+    if (tuningClipId) await window.cuttingFloor.cancelTune();
+    const readyClips = ensureBrain(session.clips.filter((clip) => !clip.completed));
     if (!readyClips.length) return;
     const projectId = session.id;
     const failed: string[] = [];
@@ -665,7 +721,7 @@ export default function App() {
         onApplyRecipeToOtherClips={applyRecipeToOtherClips}
         onResetAll={resetCompleted}
         onFind={() => setView('find')}
-        onTune={tuneSelected} tuning={tuning} tuneStatus={tuneStatus} tuneResult={tuneResult} busy={busy}
+        onTune={() => selectedClip && void tuneClip(selectedClip.id, true)} tuning={Boolean(tuningClipId) && tuningClipId === selectedClip?.id} tuningClipId={tuningClipId} tuneStatus={tuneStatus} tuneResult={selectedClip ? tuneResults[selectedClip.id] ?? null : null} busy={busy}
         onLook={(look) => selectedClip && updateRecipe(applyLook(selectedClip.recipe, look, selectedSource?.sourceAnalysis))}
         onAspect={(aspectPreset) => { if (!selectedClip || !selectedSource) return; const oriented = orientedSourceDimensions(selectedSource.sourceAnalysis.width, selectedSource.sourceAnalysis.height, selectedClip.recipe.rotation); updateRecipe(fitCropToAspect({ ...selectedClip.recipe, aspectPreset }, oriented.width, oriented.height)); }}
         onCrop={(edge, value) => { if (!selectedClip || !selectedSource) return; const oriented = orientedSourceDimensions(selectedSource.sourceAnalysis.width, selectedSource.sourceAnalysis.height, selectedClip.recipe.rotation); updateRecipe(setCropEdge(selectedClip.recipe, edge, value, oriented.width, oriented.height)); }}
@@ -900,7 +956,7 @@ function FindMoments(props: FindProps) {
         <div className="queue-body"><div className="queue-tools"><button title="Merge overlapping or frame-adjacent ranges from the same source." onClick={props.onJoin}>Join touching</button><button title="Return every completed clip to Ready without deleting exports from disk." onClick={props.onResetCompleted}>Reset exported</button><button title="Remove all unfinished clips from this project." onClick={props.onClearUnfinished}>Clear ready</button></div>
         {props.batchProgress && <div className="batch-progress" aria-live="polite"><div className="progress-copy"><span>BATCH EXPORT</span><b>{props.batchProgress.message}</b><small>{props.batchProgress.done} of {props.batchProgress.total} clips</small></div><div className="progress-track" role="progressbar" aria-label="Batch export progress" aria-valuemin={0} aria-valuemax={props.batchProgress.total} aria-valuenow={props.batchProgress.done}><i style={{ width: `${props.batchProgress.total ? Math.round((props.batchProgress.done / props.batchProgress.total) * 100) : 0}%` }} /></div><button className="ghost" onClick={() => void window.cuttingFloor.cancelTask()}>Stop safely</button></div>}
         {session.clips.filter((clip) => queueFilter === 'all' || (queueFilter === 'ready' ? !clip.completed : clip.completed)).map((clip, index) => <div className={`queue-item ${clip.completed ? 'complete' : ''}`} key={clip.id}>
-          <button className="queue-open" onClick={() => props.onSelectClip(clip.id)}><span>{String(index + 1).padStart(2, '0')}</span><div><b>{clip.name}</b><small>{formatTime(clip.start)} — {formatTime(clip.end)}</small></div></button>
+          <button className="queue-open" onClick={() => props.onSelectClip(clip.id)}><span>{String(index + 1).padStart(2, '0')}</span><div><b>{clip.name}</b><small>{formatTime(clip.start)} — {formatTime(clip.end)}{clip.selfTuned && !clip.completed ? ' · auto-tuned' : ''}</small></div></button>
           {clip.completed && <button title="Return this clip to Ready without deleting its previous export from disk." className="queue-state" aria-label={`Mark ${clip.name} unfinished`} onClick={() => props.onMarkUnfinished(clip.id)}>↺</button>}
           <button className="remove" aria-label={`Remove ${clip.name}`} onClick={() => props.onRemove(clip.id)}>×</button>
         </div>)}{!session.clips.length && <p className="queue-empty">Set I and O points, then press Enter.</p>}
@@ -938,6 +994,7 @@ interface ProcessProps {
   onTune(): void;
   tuning: boolean;
   tuneStatus: string;
+  tuningClipId?: string;
   tuneResult: { converged: boolean; rounds: number; fixes: string[] } | null;
   busy: boolean;
 }
@@ -996,19 +1053,6 @@ function ProcessClips(props: ProcessProps) {
   useEffect(() => {
     setRecipeIndex(0);
   }, [props.clip?.id]);
-  // Auto-tune: when a clip is first selected, run a brief self-tune pass so the
-  // recipe and Source Guidance are already evidence-based before the user touches
-  // anything. Guarded so it fires once per clip and never while busy/tuning.
-  const autoTunedRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    // Only an untouched clip auto-tunes: once tuned or hand-edited its recipe is no longer the default,
-    // so leaving and re-entering this page never overwrites the user's settings.
-    if (!props.clip || props.clip.completed || props.clip.preserveImportedRecipe || JSON.stringify(props.clip.recipe) !== JSON.stringify(defaultRecipe())) return;
-    if (autoTunedRef.current.has(props.clip.id)) return;
-    if (props.busy || props.tuning) return;
-    autoTunedRef.current.add(props.clip.id);
-    void props.onTune();
-  }, [props.clip?.id, props.busy, props.tuning, props.onTune]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
@@ -1094,13 +1138,13 @@ function ProcessClips(props: ProcessProps) {
           <InfoTip>The crop ratio sets the shape; Master Size sets the exported pixels. VapourSynth prepares 4:4:4, performs crop-aware resize, and keeps 16-bit 4:4:4 through cleanup. A blank custom height is derived without stretching.</InfoTip>
         </div>
       {props.tuning && <div className="export-progress active" aria-busy="true" aria-live="polite"><div className="progress-copy"><span>SELF-TUNE PREVIEW · AUTO</span><b>{props.tuneStatus || 'Tuning…'}</b><small>Measuring a short preview each round</small></div></div>}
-      <details className="recipe-guidance why-prominent"><summary>✦ Why these settings? — how each recipe choice works</summary><div className="tip-grid"><InfoTip><b>LOOK + DETAIL</b> Like most gif makers, self-tune adds a light denoise and a light sharpen to every clip: more denoise for grainy sources, less sharpening for 268 and 177 gifs. Want grain kept? Turn denoise Off. Watch faces for plastic skin or bright halos and lower the strength if you see them.</InfoTip><InfoTip><b>FILTER STRENGTH</b> These are app-specific BM3D/CAS controls—not KNLM, FineSharp, or Photoshop values. Try denoise 0.5–1.0 first; stronger cleanup can smear detail. Sharpen 0.3–0.6 is subtle; watch for halos as strength rises.</InfoTip><InfoTip><b>CADENCE + MOTION</b> Off preserves progressive footage. Self-tune picks QTGMC 30 when it finds combing (the usual choice for TV/TS stage files). QTGMC 60 doubles the frames for smoother fast motion; Bwdif is the light option for slower PCs. Wrong field order can jitter. Inverse telecine is only for confirmed telecined film—not every 30 fps source. MVTools smoothing creates intermediate frames; check cuts, occlusions, and fast motion for artifacts.</InfoTip><InfoTip><b>RESTORATION + REVIEW</b> Picking a Tumblr size switches this to Debilinear, the downscale gif makers use: it shrinks the whole frame, then crops. Switch to Off (Lanczos) if fine edges look jagged. Enlarging the master cannot recover lost detail. Playback here is the original framing reference, not a promise of the processed look. Reuse recipes only across comparable sources, then check each crop.</InfoTip></div></details>
       <div className="tune-strip" role="group" aria-label="Self-tune preview">
-        <div className="tune-strip-copy"><span>SELF-TUNE PREVIEW</span><b>{props.clip?.preserveImportedRecipe || props.clip?.completed ? 'Your saved recipe is preserved. Run self-tune when you choose.' : "Already ran automatically — here's what it found"}</b><small>Runs when you select a clip. Deinterlace and deband turn on only when the preview shows combing or banding. Light denoise and sharpen are on by default, scaled to the noise it measures and your gif size. Re-tune any time before export.</small></div>
-        <button className="tune-cta ghost" disabled={props.tuning || props.exporting || props.busy} title="Renders short previews with candidate fixes and re-measures the pixels each round until the preview stops improving. Applies the converged recipe to this clip." onClick={props.onTune}>{props.tuning ? 'Tuning…' : '↻ Re-tune this clip'}</button>
+        <div className="tune-strip-copy"><span>SELF-TUNE PREVIEW</span><b>{props.clip?.preserveImportedRecipe || props.clip?.completed ? 'Your saved recipe is kept. Press Re-tune to let self-tune redo it.' : props.tuneResult ? "Done — here's what it set" : props.tuning ? 'Self-tuning this clip now…' : props.tuningClipId ? 'Up next — finishing another clip first' : 'Runs automatically in the background'}</b><small>Every new clip is tuned in the background while you keep clipping. Picking a size adjusts it automatically.</small></div>
+        <button className="tune-cta ghost" disabled={Boolean(props.tuningClipId) || props.exporting || props.busy} title={props.tuningClipId && !props.tuning ? 'Waiting for self-tune to finish another clip.' : 'Redo self-tune for this clip: renders short previews, re-measures each round, and replaces its denoise, sharpen, deinterlace, and deband.'} onClick={props.onTune}>{props.tuning ? 'Tuning…' : '↻ Re-tune this clip'}</button>
       </div>
-      {props.tuneResult && !props.tuning && <div className={`tune-result ${props.tuneResult.fixes.length ? 'applied' : 'clean'}`} role="status">{props.tuneResult.fixes.length ? <>✓ <b>Self-tune set this recipe</b> ({props.tuneResult.rounds} round{props.tuneResult.rounds === 1 ? '' : 's'}):<ul>{props.tuneResult.fixes.map((fix) => <li key={fix}><b>{fix}</b> · {fixWhy[fix] ?? ''}</li>)}</ul>Ready to export, or change anything below.</> : <><b>Self-tune:</b> the preview looked clean, so nothing was added. Ready to export.</>}</div>}
-      <div className="analysis-guide"><div className="guidance-copy"><span>SOURCE GUIDANCE</span><b>{sourceVerdict(analysis)}</b>{honestNotes.length > 0 && <ul className="honest-notes" aria-label="What the decoded pixels actually show">{honestNotes.map((note) => <li key={note}>{note}</li>)}</ul>}<div className="guidance-signals"><i title="Video codec: how the footage is compressed">{analysis.codec === 'av1' ? 'AV1 (efficient)' : analysis.codec === 'h265' ? 'HEVC / H.265' : analysis.codec === 'h264' ? 'H.264 / AVC' : analysis.codec.toUpperCase()}</i><i title="Color sampling and bit depth">{analysis.pixelFormat === 'yuv420p' ? 'Standard 8-bit color' : analysis.pixelFormat === 'yuv444p' ? 'Full 8-bit color (richer)' : `${analysis.pixelFormat} · ${analysis.bitDepth}-bit`}</i>{analysis.scanEvidence && <i title="How confident the scan is that the footage is progressive or interlaced">{analysis.scanEvidence.classification === 'Progressive' ? '✓ Progressive (normal)' : analysis.scanEvidence.classification === 'Interlaced' ? '⚠ Interlaced detected' : '⚠ Cadence needs review'}</i>}{analysis.hdr !== 'Unknown' && <i title="Color space">{analysis.hdr === 'SDR' ? '✓ Standard color' : analysis.hdr}</i>}<i title="Frame timing">{analysis.frameTiming?.kind ?? 'Timing not checked'}</i>{Boolean(analysis.bitrate) && <i title="Container-level bitrate">{Math.round(analysis.bitrate / 1000)} kbps</i>}</div><details open><summary>⚙ Tune the recipe</summary><div className="checklist-guide"><p><b>Review this recipe</b> and play the clip (Space). Adjust any setting that doesn't look right:</p><ul>{guidanceItems.map((item) => <li key={`check-${item.title}`}><b>{item.title}</b> — {item.check}</li>)}</ul><small>Every setting below (Motion, Detail, Output, Finishing) has a hover explanation. Start with what self-tune applied, then fine-tune by eye.</small></div></details><details className="evidence-span"><summary>📊 Video stats</summary><div className="guidance-cards">{guidanceItems.map((item) => <article key={`${item.title}-${item.evidence}`}><header><b>{item.title}</b><i className={`confidence-${item.confidence.toLowerCase()}`}>{item.confidence}</i></header><p>{item.recommendation}</p></article>)}</div></details><small>Self-tune measures the preview and can adjust deinterlace, denoise, deband, and sharpen. Imported and completed clips retain their saved recipe until you choose to re-tune.</small></div><div className="analysis-actions">{recipes.length > 1 && (<div className="recipe-alternatives"><label className="recipe-alternatives-label"><span>RECIPE ALTERNATIVES</span><select value={Math.min(recipeIndex, recipes.length - 1)} onChange={(event) => setRecipeIndex(Number(event.target.value))}>{recipes.map((alt, index) => <option key={alt.name} value={index}>{alt.name} · {alt.confidence}</option>)}</select></label><p className="recipe-alternatives-why">{recipes[Math.min(recipeIndex, recipes.length - 1)]?.why ?? ''}</p><button className="ghost" onClick={() => { const alt = recipes[Math.min(recipeIndex, recipes.length - 1)]; if (alt) props.onRecipe(alt.patch); }}>Apply selected</button></div>)}<button className="ghost" disabled={!unfinishedOtherCount} onClick={props.onApplyRecipeToOtherClips}>Apply to {unfinishedOtherCount} unfinished clip{unfinishedOtherCount === 1 ? '' : 's'}</button></div></div>
+      {props.tuneResult && !props.tuning && <div className={`tune-result ${props.tuneResult.fixes.length ? 'applied' : 'clean'}`} role="status">{props.tuneResult.fixes.length ? <>✓ <b>Self-tune set this recipe</b> ({props.tuneResult.rounds} round{props.tuneResult.rounds === 1 ? '' : 's'}):<ul>{props.tuneResult.fixes.map((fix) => <li key={fix}><b>{fix}{fix === 'denoise' || fix === 'sharpen' ? ` ${recipe[`${fix}Strength`].toFixed(2)}` : ''}</b> · {fixWhy[fix] ?? ''}</li>)}</ul>Ready to export, or change anything below.</> : <><b>Self-tune:</b> the preview looked clean, so nothing was added. Ready to export.</>}</div>}
+      <details className="recipe-guidance why-prominent"><summary>Why these settings? — how each recipe choice works</summary><div className="tip-grid"><InfoTip><b>LOOK + DETAIL</b> Like most gif makers, self-tune adds a light denoise and a light sharpen to every clip: more denoise for grainy sources, less sharpening for 268 and 177 gifs. Want grain kept? Turn denoise Off. Watch faces for plastic skin or bright halos and lower the strength if you see them.</InfoTip><InfoTip><b>FILTER STRENGTH</b> App-specific BM3D/CAS values, not KNLM, FineSharp, or Photoshop numbers. Self-tune picks denoise 0.75–1.5 from the measured noise and sharpen 0.2–0.45 from your gif size. Higher denoise can smear detail; higher sharpen can halo.</InfoTip><InfoTip><b>CADENCE + MOTION</b> Off preserves progressive footage. Self-tune picks QTGMC 30 when it finds combing (the usual choice for TV/TS stage files). QTGMC 60 doubles the frames for smoother fast motion; Bwdif is the light option for slower PCs. Wrong field order can jitter. Inverse telecine is only for confirmed telecined film—not every 30 fps source. MVTools smoothing creates intermediate frames; check cuts, occlusions, and fast motion for artifacts.</InfoTip><InfoTip><b>RESTORATION + REVIEW</b> Picking a Tumblr size switches this to Debilinear, the downscale gif makers use: it shrinks the whole frame, then crops. Switch to Off (Lanczos) if fine edges look jagged. Enlarging the master cannot recover lost detail. Playback here is the original framing reference, not a promise of the processed look. Reuse recipes only across comparable sources, then check each crop.</InfoTip></div></details>
+      <div className="analysis-guide"><div className="guidance-copy"><span>SOURCE GUIDANCE</span><b>{sourceVerdict(analysis)}</b>{honestNotes.length > 0 && <ul className="honest-notes" aria-label="What the decoded pixels actually show">{honestNotes.map((note) => <li key={note}>{note}</li>)}</ul>}<div className="guidance-signals"><i title="Video codec: how the footage is compressed">{analysis.codec === 'av1' ? 'AV1 (efficient)' : analysis.codec === 'h265' ? 'HEVC / H.265' : analysis.codec === 'h264' ? 'H.264 / AVC' : analysis.codec.toUpperCase()}</i><i title="Color sampling and bit depth">{analysis.pixelFormat === 'yuv420p' ? 'Standard 8-bit color' : analysis.pixelFormat === 'yuv444p' ? 'Full 8-bit color (richer)' : `${analysis.pixelFormat} · ${analysis.bitDepth}-bit`}</i>{analysis.scanEvidence && <i title="How confident the scan is that the footage is progressive or interlaced">{analysis.scanEvidence.classification === 'Progressive' ? '✓ Progressive (normal)' : analysis.scanEvidence.classification === 'Interlaced' ? '⚠ Interlaced detected' : '⚠ Cadence needs review'}</i>}{analysis.hdr !== 'Unknown' && <i title="Color space">{analysis.hdr === 'SDR' ? '✓ Standard color' : analysis.hdr}</i>}<i title="Frame timing">{analysis.frameTiming?.kind ?? 'Timing not checked'}</i>{Boolean(analysis.bitrate) && <i title="Container-level bitrate">{Math.round(analysis.bitrate / 1000)} kbps</i>}</div><details open><summary>⚙ Tune the recipe</summary><div className="checklist-guide"><p><b>Review this recipe</b> and play the clip (Space). Adjust any setting that doesn't look right:</p><ul>{guidanceItems.map((item) => <li key={`check-${item.title}`}><b>{item.title}</b> — {item.check}</li>)}</ul><small>Settings tagged AUTO show what self-tune changed. Every setting has a hover explanation.</small></div></details><details className="evidence-span"><summary>📊 Video stats</summary><div className="guidance-cards">{guidanceItems.map((item) => <article key={`${item.title}-${item.evidence}`}><header><b>{item.title}</b><i className={`confidence-${item.confidence.toLowerCase()}`}>{item.confidence}</i></header><p>{item.recommendation}</p></article>)}</div></details><small>Self-tune sets deinterlace, deband, denoise, and sharpen for every new clip in the background. Imported and exported clips keep their saved recipe unless you press Re-tune.</small></div><div className="analysis-actions">{recipes.length > 1 && (<div className="recipe-alternatives"><label className="recipe-alternatives-label"><span>RECIPE ALTERNATIVES</span><select value={Math.min(recipeIndex, recipes.length - 1)} onChange={(event) => setRecipeIndex(Number(event.target.value))}>{recipes.map((alt, index) => <option key={alt.name} value={index}>{alt.name} · {alt.confidence}</option>)}</select></label><p className="recipe-alternatives-why">{recipes[Math.min(recipeIndex, recipes.length - 1)]?.why ?? ''}</p><button className="ghost" onClick={() => { const alt = recipes[Math.min(recipeIndex, recipes.length - 1)]; if (alt) props.onRecipe(alt.patch); }}>Apply selected</button></div>)}<button className="ghost" disabled={!unfinishedOtherCount} title="Copies this recipe to the other unfinished clips. Clips from a different video keep their own deinterlace and color settings." onClick={props.onApplyRecipeToOtherClips}>Apply to {unfinishedOtherCount} unfinished clip{unfinishedOtherCount === 1 ? '' : 's'}</button></div></div>
       <div className="recipe-settings-grid">
         <details className="recipe-section" open><summary className="recipe-section-head"><div><span>MOTION</span><h3>Cadence and playback</h3></div><p>Preserve original motion unless the source visibly needs intervention.</p></summary><div className="recipe-section-fields two-column">
           <Field label="DEINTERLACE / CADENCE" tuned={tuned('deinterlace')}><select title="How the source was scanned. “Off” for normal progressive footage. Bwdif/QTGMC for interlaced (TV-style) sources that show tearing or ghosting on moving edges." value={recipe.deinterlace} onChange={(event) => props.onRecipe({ deinterlace: event.target.value as ClipRecipe['deinterlace'] })}>{deinterlaceChoices.map((value) => <option key={value} value={value}>{value === 'Bwdif' ? 'Bwdif · same-rate' : value === 'Bwdif 2×' ? 'Bwdif · double-rate' : value === 'QTGMC 30' ? 'QTGMC · 30 (single rate)' : value === 'QTGMC Quality' ? 'QTGMC · 60 (maximum quality)' : value}</option>)}</select></Field>
@@ -1108,13 +1152,13 @@ function ProcessClips(props: ProcessProps) {
           {props.expertMode && <Field label="FIELD ORDER"><select title="Which field comes first in interlaced footage. “Auto” guesses from the container. Wrong order causes jitter on moving edges." value={recipe.fieldOrder} onChange={(event) => props.onRecipe({ fieldOrder: event.target.value as ClipRecipe['fieldOrder'] })}>{['Auto', 'Top first', 'Bottom first'].map((value) => <option key={value}>{value}</option>)}</select></Field>}
           {props.expertMode && <Field label="ROTATION"><select title="Rotates the output. Only needed if the source is stored sideways (common with phone footage)." value={recipe.rotation} onChange={(event) => props.onRecipe({ rotation: Number(event.target.value) as ClipRecipe['rotation'] })}>{[0, 90, 180, 270].map((value) => <option key={value} value={value}>{value}°</option>)}</select></Field>}
         </div></details>
-        <details className="recipe-section" open><summary className="recipe-section-head"><div><span>DETAIL</span><h3>Clean and sharpen</h3></div><p>Start with a look, then adjust only what the shot needs.</p></summary><div className="recipe-section-fields two-column">
-          <Field label="STARTING LOOK"><select title="A preset bundle of denoise + sharpen + deband settings. “Preserve” is the most faithful; “Crisp” adds sharpening; “Soft / noisy” adds cleanup." value={recipe.look} onChange={(event) => props.onLook(event.target.value as StudioLook)}>{looks.map((value) => <option key={value}>{value}</option>)}</select></Field>
-          <Field label="RESTORATION"><select title="Off = Lanczos resize. Debilinear is the Tumblr gif-maker downscale (Tumblr sizes pick it automatically); it also reverses a bilinear upscale. Debicubic does the same for bicubic upscales. Switch to Off if small edges look jagged." value={recipe.restoration} onChange={(event) => manual({ restoration: event.target.value as ClipRecipe['restoration'] })}>{['Off', 'Debilinear', 'Debicubic'].map((value) => <option key={value}>{value}</option>)}</select></Field>
+        <details className="recipe-section" open><summary className="recipe-section-head"><div><span>DETAIL</span><h3>Clean and sharpen</h3></div><p>Self-tune already set these. Change only what looks off.</p></summary><div className="recipe-section-fields two-column">
+          <Field label="STARTING LOOK"><select title="Picking a look replaces self-tune's denoise and sharpen. Natural is gentle, Crisp sharpens more, Soft / noisy cleans up more, and Native VS detail recovery uses Debilinear with no cleanup. Custom means self-tune's or your own settings." value={recipe.look} onChange={(event) => props.onLook(event.target.value as StudioLook)}>{looks.map((value) => <option key={value}>{value}</option>)}</select></Field>
+          <Field label="RESTORATION" tuned={recipe.restoration === 'Debilinear' && /\d+×\d+$/.test(recipe.aspectPreset) ? 'size' : undefined}><select title="Off = Lanczos resize. Debilinear is the Tumblr gif-maker downscale (Tumblr sizes pick it automatically); it also reverses a bilinear upscale. Debicubic does the same for bicubic upscales. Switch to Off if small edges look jagged." value={recipe.restoration} onChange={(event) => manual({ restoration: event.target.value as ClipRecipe['restoration'] })}>{['Off', 'Debilinear', 'Debicubic'].map((value) => <option key={value}>{value}</option>)}</select></Field>
           <Field label="DENOISE METHOD" tuned={tuned('denoise')}><select title="“Off” preserves original grain. “Balanced” is fast BM3D. “Fine detail” is slower but better at preserving texture while removing noise." value={recipe.denoise} onChange={(event) => manual({ denoise: event.target.value as ClipRecipe['denoise'] })}>{['Off', 'Balanced', 'Fine detail'].map((value) => <option key={value}>{value}</option>)}</select></Field>
-          <Field label={`DENOISE STRENGTH · ${recipe.denoiseStrength.toFixed(2)}`}><input title="0 = off. 0.5–1.0 = gentle cleanup. 1.2–2.0 = targets visible noise. Above 2 can smear fine detail." type="range" min="0" max="3" step="0.05" value={recipe.denoiseStrength} onChange={(event) => manual({ denoiseStrength: Number(event.target.value) })} /></Field>
-          <Field label="SHARPEN METHOD" tuned={tuned('sharpen')}><select title="“Off” = no sharpening. “Natural lines” is a gentle unsharp mask. “Adaptive crisp” is stronger and better on edges but can halos on difficult footage." value={recipe.sharpen} onChange={(event) => manual({ sharpen: event.target.value as ClipRecipe['sharpen'] })}>{['Off', 'Natural', 'Adaptive'].map((value) => <option key={value}>{value === 'Natural' ? 'Natural lines' : value === 'Adaptive' ? 'Adaptive crisp' : value}</option>)}</select></Field>
-          <Field label={`SHARPEN STRENGTH · ${recipe.sharpenStrength.toFixed(2)}`}><input title="0.3–0.6 = subtle. 0.7–1.0 = visibly crisp, may show halos. Watch faces and fine textures." type="range" min="0" max="1" step="0.05" value={recipe.sharpenStrength} onChange={(event) => manual({ sharpenStrength: Number(event.target.value) })} /></Field>
+          <Field label={`DENOISE STRENGTH · ${recipe.denoiseStrength.toFixed(2)}`}><input title="Self-tune picks 0.75–1.5 from the measured noise. 0 = off. Above 2 can smear fine detail." type="range" min="0" max="3" step="0.05" value={recipe.denoiseStrength} onChange={(event) => manual({ denoiseStrength: Number(event.target.value) })} /></Field>
+          <Field label="SHARPEN METHOD" tuned={tuned('sharpen')}><select title="“Off” = no sharpening. “Natural lines” is a gentle unsharp mask. “Adaptive crisp” is stronger and better on edges but can halos on difficult footage." value={recipe.sharpen} onChange={(event) => manual({ sharpen: event.target.value as ClipRecipe['sharpen'] })}>{['Off', 'Natural', 'Adaptive'].map((value) => <option key={value} value={value}>{value === 'Natural' ? 'Natural lines' : value === 'Adaptive' ? 'Adaptive crisp' : value}</option>)}</select></Field>
+          <Field label={`SHARPEN STRENGTH · ${recipe.sharpenStrength.toFixed(2)}`}><input title="Self-tune picks 0.45 for 540-wide gifs and about 0.3 for 268 and 177, lower with Debilinear, and follows size changes until you move this. 0.7–1.0 is visibly crisp and may halo." type="range" min="0" max="1" step="0.05" value={recipe.sharpenStrength} onChange={(event) => manual({ sharpenStrength: Number(event.target.value) })} /></Field>
         </div></details>
         <details className="recipe-section" open><summary className="recipe-section-head"><div><span>OUTPUT</span><h3>Master file</h3></div><p>Choose the delivered format and actual exported pixel size.</p></summary><div className="recipe-section-fields">
           <Field label="OUTPUT FORMAT"><select title="MP4 (H.264) = compact, great for web/screens. ProRes 422 HQ = Photoshop-editable master. ProRes 4444 = maximum quality, very large files." value={recipe.outputFormat} onChange={(event) => props.onRecipe({ outputFormat: event.target.value as ClipRecipe['outputFormat'] })}>{outputFormats.map((value) => <option key={value} value={value}>{value === 'MP4' ? 'High-quality MP4 · H.264 CRF 12' : value === 'ProRes 422' ? 'Photoshop MOV · ProRes 422 HQ' : 'Photoshop MOV · ProRes 4444'}</option>)}</select></Field>
@@ -1140,7 +1184,7 @@ function ProcessClips(props: ProcessProps) {
       </div>
     </div>
     <aside className={`process-list ${queueCollapsed ? 'collapsed' : ''}`}><button className="process-queue-head" title={queueCollapsed ? 'Show project clips' : 'Hide project clips'} onClick={() => setQueueCollapsed((value) => !value)}><span><b>Project clips</b><small>{props.session.clips.length} clips · {completedCount} exported</small></span><i>{queueCollapsed ? '›' : '‹'}</i></button>{!queueCollapsed && <><div className="process-filter-tabs" role="tablist">{(['all', 'ready', 'exported'] as const).map((tab) => <button key={tab} role="tab" aria-selected={processFilter === tab} onClick={() => setProcessFilter(tab)}>{tab === 'all' ? `All (${totalCount})` : tab === 'ready' ? `Ready (${totalCount - completedCount})` : `Exported (${completedCount})`}</button>)}</div>
-      <div className="process-clip-list">{props.session.clips.filter((item) => processFilter === 'all' || (processFilter === 'ready' ? !item.completed : item.completed)).map((item, index) => { const src = props.session.sources.find((s) => s.id === item.sourceId); return <button disabled={props.exporting} key={item.id} className={`process-clip-item ${item.id === clip.id ? 'active' : ''} ${item.completed ? 'complete' : ''}`} onClick={() => props.onSelect(item.id)}>{item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" /> : src?.thumbnailUrl ? <img src={src.thumbnailUrl} alt="" /> : <span className="clip-thumb-empty">▶</span>}<div><b>{item.name}</b><small>{formatTime(item.start)} — {formatTime(item.end)}</small><small className="clip-status">{item.completed ? '✓ EXPORTED' : 'READY'}</small></div></button>; })}</div>
+      <div className="process-clip-list">{props.session.clips.filter((item) => processFilter === 'all' || (processFilter === 'ready' ? !item.completed : item.completed)).map((item, index) => { const src = props.session.sources.find((s) => s.id === item.sourceId); return <button disabled={props.exporting} key={item.id} className={`process-clip-item ${item.id === clip.id ? 'active' : ''} ${item.completed ? 'complete' : ''}`} onClick={() => props.onSelect(item.id)}>{item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" /> : src?.thumbnailUrl ? <img src={src.thumbnailUrl} alt="" /> : <span className="clip-thumb-empty">▶</span>}<div><b>{item.name}</b><small>{formatTime(item.start)} — {formatTime(item.end)}</small><small className="clip-status">{item.completed ? '✓ EXPORTED' : item.id === props.tuningClipId ? 'SELF-TUNING…' : item.selfTuned ? 'AUTO-TUNED' : 'READY'}</small></div></button>; })}</div>
       {completedCount > 0 && <button className="process-reset-all ghost" title="Return every exported clip to Ready without deleting exports from disk." disabled={props.exporting} onClick={props.onResetAll}>Reset all to ready</button>}
       </>}</aside>
     {receipt && <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />}
@@ -1263,12 +1307,12 @@ function NumberInput({ label, value, onChange }: { label: string; value: number 
   return <label className="number-input"><span>{label}</span><input type="number" min="1" value={value} onChange={(event) => onChange(Number(event.target.value))} /></label>;
 }
 
-function Field({ label, tuned, children }: React.PropsWithChildren<{ label: string; tuned?: boolean }>) {
-  return <label className="field"><span>{label}{tuned && <TunedMark />}</span>{children}</label>;
+function Field({ label, tuned, children }: React.PropsWithChildren<{ label: string; tuned?: boolean | 'size' }>) {
+  return <label className="field"><span>{label}{tuned === 'size' ? <em className="tuned-mark" title="Your Tumblr size switched this to Debilinear, the downscale gif makers use. Change it and this tag goes away.">AUTO · SIZE</em> : tuned && <TunedMark />}</span>{children}</label>;
 }
 
 function TunedMark() {
-  return <em className="tuned-mark" title="Self-tune set this. The reason is in the self-tune result above. Change it and this mark goes away.">✦ self-tune applied this</em>;
+  return <em className="tuned-mark" title="Self-tune set this. The reason is in the self-tune result above. Change it and this tag goes away.">AUTO</em>;
 }
 
 function InfoTip({ children }: React.PropsWithChildren) {

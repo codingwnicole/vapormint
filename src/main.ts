@@ -37,6 +37,8 @@ const videoExtensions = new Set(['.mp4', '.mov', '.mkv', '.avi', '.m4v', '.webm'
 let mainWindow: BrowserWindow | null = null;
 let exportController: AbortController | null = null;
 let taskController: AbortController | null = null;
+// Own controller: a background self-tune must never cancel an import, download, or re-analysis.
+let tuneController: AbortController | null = null;
 let activeSession: StudioSession | null = null;
 const watchers = new Map<string, { watcher: FSWatcher; projectId: string }>();
 const watchTimers = new Map<string, NodeJS.Timeout>();
@@ -577,7 +579,11 @@ else void app.whenReady().then(async () => {
     const safeRequest = request.exportRoot ? request : { ...request, exportRoot: prefs.exportPath };
     console.log('[previewTune] exportRoot=', JSON.stringify(safeRequest.exportRoot), 'sourcePath=', JSON.stringify(safeRequest.source?.sourcePath));
     try {
-      return await runTask((signal) => tunePreview(safeRequest, settings, signal, (percent, message) => { mainWindow?.webContents.send('previewTuneProgress', { percent, message }); }));
+      tuneController?.abort();
+      const controller = new AbortController();
+      tuneController = controller;
+      try { return await tunePreview(safeRequest, settings, controller.signal, (percent, message) => { mainWindow?.webContents.send('previewTuneProgress', { percent, message }); }); }
+      finally { if (tuneController === controller) tuneController = null; }
     } catch (e) { console.error('[previewTune] FAILED', e); throw e; }
   });
   // Own controller: a still must not cancel self-tune or an export, only the previous still.
@@ -589,7 +595,8 @@ else void app.whenReady().then(async () => {
     stillController = controller;
     return `${mediaUrl(await renderStill(request, time, controller.signal))}?v=${Date.now()}`;
   });
-  ipcMain.handle('task:cancel', () => { exportController?.abort(); taskController?.abort(); });
+  ipcMain.handle('task:cancel', () => { exportController?.abort(); taskController?.abort(); tuneController?.abort(); });
+  ipcMain.handle('tune:cancel', () => { tuneController?.abort(); });
 
   // ---- Updates ----
   // This build ships via Squirrel (Update.exe + .nupkg + RELEASES), which has no

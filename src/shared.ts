@@ -152,7 +152,7 @@ export interface SessionClip {
   end: number;
   completed: boolean;
   thumbnailUrl?: string;
-  /** The recipe patch the last self-tune applied; drives the "self-tune applied this" marks. */
+  /** The recipe patch the last self-tune applied; drives the AUTO tags. */
   selfTuned?: Partial<ClipRecipe>;
   outputPath?: string;
   processingEngine?: string;
@@ -340,6 +340,7 @@ export interface DesktopApi {
   renderStill: (request: ExportRequest, time: number) => Promise<string>;
   onPreviewTuneProgress: (callback: (prog: { percent: number; message: string }) => void) => () => void;
   cancelTask(): Promise<void>;
+  cancelTune(): Promise<void>;
   runtimeStatus(): Promise<RuntimeStatus>;
   onExportProgress(callback: (progress: ExportProgress) => void): () => void;
   onTaskProgress(callback: (progress: TaskProgress) => void): () => void;
@@ -437,10 +438,10 @@ export function sourceGuidanceItems(analysis: SourceAnalysis): SourceGuidanceIte
       analysis.noise !== undefined ? `noise ${analysis.noise}` : '',
       analysis.banding !== undefined ? `banding ${analysis.banding}` : '',
     ].filter(Boolean).join(', ');
-    const recommendation = analysis.banding !== undefined && analysis.banding >= 20 ? 'Strong banding was measured — self-tune enables Deband automatically. Verify in gradients and sky areas.' : analysis.banding !== undefined && analysis.banding >= 8 ? 'Mild banding was measured: enable Deband only if you can see it at full size.' : analysis.noise !== undefined && analysis.noise >= 12 ? 'High noise was measured: enable Denoise (Balanced).' : analysis.noise !== undefined && analysis.noise >= 8 ? 'Moderate noise was measured: enable Denoise (Fine detail).' : 'The measured noise and banding are low: leave cleanup off and let your eyes decide.';
-    items.push({ title: 'Detail treatment measured', confidence: 'Medium', evidence: `${measured} ${analysis.bandingNote ? `(${analysis.bandingNote})` : ''} from a distributed decode of ${analysis.width}x${analysis.height} frames.`, recommendation, check: 'Inspect faces, hair, text, gradients, and fast motion at 100% before enabling cleanup. Self-tune adds light denoise and sharpen by default; lower them if skin looks plastic or edges get bright halos.' });
+    const recommendation = analysis.banding !== undefined && analysis.banding >= 20 ? 'Strong banding was measured — self-tune enables Deband automatically. Verify in gradients and sky areas.' : analysis.banding !== undefined && analysis.banding >= 8 ? 'Mild banding was measured: enable Deband only if you can see it at full size.' : analysis.noise !== undefined && analysis.noise >= 12 ? 'High noise was measured: self-tune uses a stronger denoise (Balanced) for this source.' : analysis.noise !== undefined && analysis.noise >= 8 ? 'Moderate noise was measured: self-tune raises the denoise strength to match.' : 'Noise and banding are low: self-tune keeps just the light default denoise and sharpen.';
+    items.push({ title: 'Detail treatment measured', confidence: 'Medium', evidence: `${measured} ${analysis.bandingNote ? `(${analysis.bandingNote})` : ''} from a distributed decode of ${analysis.width}x${analysis.height} frames.`, recommendation, check: 'Check faces, hair, text, gradients, and fast motion at 100%. Self-tune adds light denoise and sharpen by default; lower them if skin looks plastic or edges get bright halos.' });
   } else {
-    items.push({ title: 'Detail treatment requires your eyes', confidence: 'High', evidence: 'Resolution and container bitrate do not measure noise, sharpness, blocking, or banding reliably across different scenes.', recommendation: 'Self-tune adds light denoise and sharpen (the gif-maker default). Deband and motion smoothing stay off until the shot visibly needs them.', check: 'Inspect faces, hair, text, gradients, and fast motion at 100% before enabling cleanup.' });
+    items.push({ title: 'Detail treatment requires your eyes', confidence: 'High', evidence: 'Resolution and container bitrate do not measure noise, sharpness, blocking, or banding reliably across different scenes.', recommendation: 'Self-tune adds light denoise and sharpen (the gif-maker default). Deband and motion smoothing stay off until the shot visibly needs them.', check: 'Check faces, hair, text, gradients, and fast motion at 100%.' });
   }
   return items;
 }
@@ -462,18 +463,18 @@ export function pixelAdvice(analysis: SourceAnalysis): string[] {
   const hc = scan?.confidence === 'High' || scan?.confidence === 'Medium';
   return ([
     analysis.scanType === 'Interlaced' && cls === 'Progressive' && hc && `Tagged interlaced, but the sampled frames look progressive. ${scan ? `${scan.progressive} of ${scan.progressive + scan.topFirst + scan.bottomFirst} sampled windows were progressive.` : ''} You may not need deinterlacing — verify in playback.`,
-    analysis.scanType === 'Progressive' && cls === 'Interlaced' && scan?.confidence === 'High' && 'Tagged progressive, but the decoded pixels show interlacing. Combing is likely present; a same-rate deinterlace is worth trying.',
-    cls === 'Mixed or uncertain' && scan && 'The cadence mixes interlaced and progressive windows. Treat it as a review, not a defect: a conservative same-rate Bwdif is the safe starting point if playback shows combing.',
+    analysis.scanType === 'Progressive' && cls === 'Interlaced' && scan?.confidence === 'High' && 'Tagged progressive, but the decoded pixels show interlacing. Combing is likely present; self-tune checks the preview and turns on QTGMC 30 if it sees it.',
+    cls === 'Mixed or uncertain' && scan && 'The cadence mixes interlaced and progressive windows. Treat it as a review, not a defect: self-tune only deinterlaces if the preview shows combing; pick QTGMC 30 yourself if playback still does.',
     analysis.banding !== undefined && analysis.banding >= 20 && `Strong banding was measured in decoded gradients (${analysis.banding} on a 0–100 scale). Deband smooths sky, skin, and matte areas — self-tune enables it automatically for this level.`,
     analysis.banding !== undefined && analysis.banding >= 8 && analysis.banding < 20 && `Mild banding was measured (${analysis.banding}). It may be subtle in playback; enable Deband only if you can see it at full size.`,
-    analysis.noise !== undefined && analysis.noise >= 12 && `Moderate-to-high noise was measured (${analysis.noise}). A light Denoise (Balanced) should tidy shadows and grain without smearing detail.`,
-    analysis.noise !== undefined && analysis.noise >= 8 && analysis.noise < 12 && `Mild noise was measured (${analysis.noise}). Fine-detail denoise is optional; inspect grain at output size first.`,
+    analysis.noise !== undefined && analysis.noise >= 12 && `Moderate-to-high noise was measured (${analysis.noise}). Self-tune uses a stronger denoise (Balanced) to tidy shadows and grain; lower it if skin looks plastic.`,
+    analysis.noise !== undefined && analysis.noise >= 8 && analysis.noise < 12 && `Mild noise was measured (${analysis.noise}). Self-tune raises the denoise strength a little; turn denoise Off if you want the grain.`,
     (analysis.hdr === 'HDR PQ' || analysis.hdr === 'HDR HLG') && `${analysis.hdr} is explicitly tagged. Convert it to SDR for an SDR master, or keep the HDR signal if your target is HDR.`,
     analysis.height > 0 && analysis.height < 720 && `Source is ${analysis.width}×${analysis.height}. Processing cannot recover detail from a low-resolution original — keep sharpening gentle and avoid upscaling beyond the source dimensions.`,
     (analysis.openingIssue || analysis.freezeSample) && 'The decoder flagged a low-motion region. That is a review marker, not a defect: intentional stills and title cards are common. Play the region to confirm.',
     analysis.bitrate > 0 && analysis.bitrate < 1500 && analysis.height >= 720 && `The container bitrate is only ${Math.round(analysis.bitrate)} kbps for a ${analysis.height}p source. This may be a web rip or re-encode — expect compression artifacts; heavy cleanup can smear what little detail remains.`,
     analysis.noise !== undefined && analysis.noise >= 8 && 'Self-tune pairs light denoise with light sharpening, as most gif makers do. If small subjects or distant shots look rigid or haloed, lower Sharpen first.',
-    analysis.scanType === 'Interlaced' && cls === 'Interlaced' && hc && 'This source is interlaced. Without de-interlacing, only half the temporal resolution is accessible and combing will be visible on motion. QTGMC Slow produces visibly sharper output than Fast for quality-critical work.',
+    analysis.scanType === 'Interlaced' && cls === 'Interlaced' && hc && 'This source is interlaced. Self-tune picks QTGMC 30 (the gif-maker default). Try QTGMC 60 for fast stage motion or tiny gifs, or Bwdif on a slow PC.',
   ] as const).filter((n): n is string => typeof n === 'string');
 }
 
@@ -535,7 +536,7 @@ export function suggestedRecipes(analysis: SourceAnalysis | undefined, recipe?: 
   return out;
 }
 
-export function suggestedRecipePatch(analysis: SourceAnalysis, recipe?: ClipRecipe): Partial<ClipRecipe> {
+export function suggestedRecipePatch(analysis: SourceAnalysis, recipe?: ClipRecipe): Pick<ClipRecipe, 'look' | 'denoise' | 'denoiseStrength' | 'sharpen' | 'sharpenStrength' | 'deband' | 'motion' | 'deinterlace' | 'fieldOrder' | 'colorManagement'> {
   const confirmedInterlace = analysis.scanType === 'Interlaced' && analysis.scanEvidence?.classification === 'Interlaced' && analysis.scanEvidence.confidence === 'High';
   const banding = analysis.banding ?? 0;
   // Methodology (from the 13 footage-type tutorials): cleanup is only auto-enabled when the
