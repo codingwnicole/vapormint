@@ -810,6 +810,7 @@ export function compileStillScript(request: ExportRequest, time: number) {
 
 /** Renders one processed PNG through the real VapourSynth recipe, for the before/after compare. */
 export async function renderStill(request: ExportRequest, time: number, signal: AbortSignal) {
+  await sourceIndexed(request.source.sourcePath); // a fresh import may still be indexing in the background
   const work = path.join(tmpdir(), 'vapormint-stills');
   await mkdir(work, { recursive: true });
   const scriptPath = path.join(work, `${request.clip.id}.vpy`);
