@@ -742,10 +742,7 @@ function ClipReel({ session }: { session: StudioSession }) {
     };
     const load = () => {
       const clip = clips[idx.current % clips.length];
-      const seekPlay = () => {
-        v.currentTime = clip.start;
-        v.play().then(() => { canvas.style.display = 'none'; }).catch(() => {});
-      };
+      const seekPlay = () => { v.currentTime = clip.start; v.play().catch(() => {}); };
       if (url !== clip.url) {
         holdFrame();
         url = clip.url;
@@ -753,10 +750,20 @@ function ClipReel({ session }: { session: StudioSession }) {
         v.addEventListener('loadedmetadata', seekPlay, { once: true });
       } else if (v.readyState >= 1) { seekPlay(); } else { v.addEventListener('loadedmetadata', seekPlay, { once: true }); }
     };
-    const onTime = () => { const clip = clips[idx.current % clips.length]; if (clip && v.currentTime >= clip.end - 0.05) { idx.current++; load(); } };
-    v.addEventListener('timeupdate', onTime);
+    // Per-frame check: timeupdate fires only every ~250ms, so clips overran into the next shot and then jumped.
+    // The held frame is dropped only once a frame from inside the new clip is on screen.
+    let frame = 0;
+    const tick = (_now: number, meta: VideoFrameCallbackMetadata) => {
+      const clip = clips[idx.current % clips.length];
+      if (!v.seeking && meta.mediaTime >= clip.start - 0.1) {
+        canvas.style.display = 'none';
+        if (meta.mediaTime >= clip.end - 0.05) { idx.current++; load(); }
+      }
+      frame = v.requestVideoFrameCallback(tick);
+    };
+    frame = v.requestVideoFrameCallback(tick);
     load();
-    return () => v.removeEventListener('timeupdate', onTime);
+    return () => v.cancelVideoFrameCallback(frame);
   }, [clips]);
 
   if (!clips.length) {
