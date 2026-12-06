@@ -696,7 +696,7 @@ export default function App() {
       </section>
     </div>}
     {notice && <aside className={`app-notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}><span>{notice.kind === 'error' ? 'Something needs attention' : 'Project updated'}</span><p>{notice.message}</p><div className="notice-actions">{undo && notice.kind === 'info' && <button className="notice-undo" onClick={() => { setSession(undo.session); setSelectedClipId(undo.selectedClipId); setUndo(undefined); setNotice(undefined); setStatus('Last project change undone.'); }}>Undo</button>}<button aria-label="Dismiss message" onClick={() => { setUndo(undefined); setNotice(undefined); }}>×</button></div></aside>}
-    <footer className="app-statusbar"><span>LOCAL WORKSPACE</span><span className="statusbar-tagline">{session.sources.length} sources · {session.clips.length} clips</span><span className="statusbar-save">{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save error' : 'All changes saved'}</span></footer>
+    <footer className="app-statusbar"><span>Local workspace</span><span className="statusbar-tagline">{session.sources.length} sources · {session.clips.length} clips</span><span className="statusbar-save">{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save error' : 'All changes saved'}</span></footer>
   </div>;
 }
 
@@ -1011,7 +1011,7 @@ function ProcessClips(props: ProcessProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  if (!props.clip || !props.source) return <EmptyPage title="THE QUEUE IS EMPTY" action="FIND MOMENTS FIRST" onAction={props.onFind} />;
+  if (!props.clip || !props.source) return <EmptyPage title="The queue is empty" action="Find moments first" onAction={props.onFind} />;
   const { clip, source } = props;
   const recipe = clip.recipe;
   const analysis = source.sourceAnalysis;
@@ -1119,7 +1119,7 @@ function ProcessClips(props: ProcessProps) {
       <div className="export-row"><div><span className={`status-dot ${props.exporting ? 'working' : ''}`} />{props.status}</div>{props.exporting && <button className="ghost" onClick={props.onCancel}>Stop safely</button>}{clip.completed && clip.receiptPath && <button className="ghost" disabled={receiptLoading} title="Open the render receipt — the auditable record of this export." onClick={() => openReceipt(clip.receiptPath as string)}>{receiptLoading ? 'Loading…' : 'Receipt'}</button>}<button className="primary" disabled={props.exporting || props.tuning} title={props.tuning ? 'Self-tune is still adjusting this recipe.' : undefined} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Self-tuning…' : 'Export clip →'}</button></div>
       </div>
     </div>
-    <aside className={`process-list ${queueCollapsed ? 'collapsed' : ''}`}><button className="process-queue-head" title={queueCollapsed ? 'Show project clips' : 'Hide project clips'} onClick={() => setQueueCollapsed((value) => !value)}><span><b>PROJECT CLIPS</b><small>{props.session.clips.length} clips · {completedCount} exported</small></span><i>{queueCollapsed ? '‹' : '›'}</i></button>{!queueCollapsed && <><div className="process-filter-tabs" role="tablist">{(['all', 'ready', 'exported'] as const).map((tab) => <button key={tab} role="tab" aria-selected={processFilter === tab} onClick={() => setProcessFilter(tab)}>{tab === 'all' ? `All (${totalCount})` : tab === 'ready' ? `Ready (${totalCount - completedCount})` : `Exported (${completedCount})`}</button>)}</div>
+    <aside className={`process-list ${queueCollapsed ? 'collapsed' : ''}`}><button className="process-queue-head" title={queueCollapsed ? 'Show project clips' : 'Hide project clips'} onClick={() => setQueueCollapsed((value) => !value)}><span><b>Project clips</b><small>{props.session.clips.length} clips · {completedCount} exported</small></span><i>{queueCollapsed ? '›' : '‹'}</i></button>{!queueCollapsed && <><div className="process-filter-tabs" role="tablist">{(['all', 'ready', 'exported'] as const).map((tab) => <button key={tab} role="tab" aria-selected={processFilter === tab} onClick={() => setProcessFilter(tab)}>{tab === 'all' ? `All (${totalCount})` : tab === 'ready' ? `Ready (${totalCount - completedCount})` : `Exported (${completedCount})`}</button>)}</div>
       <div className="process-clip-list">{props.session.clips.filter((item) => processFilter === 'all' || (processFilter === 'ready' ? !item.completed : item.completed)).map((item, index) => { const src = props.session.sources.find((s) => s.id === item.sourceId); return <button disabled={props.exporting} key={item.id} className={`process-clip-item ${item.id === clip.id ? 'active' : ''} ${item.completed ? 'complete' : ''}`} onClick={() => props.onSelect(item.id)}>{item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" /> : src?.thumbnailUrl ? <img src={src.thumbnailUrl} alt="" /> : <span className="clip-thumb-empty">▶</span>}<div><b>{item.name}</b><small>{formatTime(item.start)} — {formatTime(item.end)}</small><small className="clip-status">{item.completed ? '✓ EXPORTED' : 'READY'}</small></div></button>; })}</div>
       {completedCount > 0 && <button className="process-reset-all ghost" title="Return every exported clip to Ready without deleting exports from disk." disabled={props.exporting} onClick={props.onResetAll}>Reset all to ready</button>}
       </>}</aside>
@@ -1203,7 +1203,7 @@ function Settings({ session, preferences, runtime, saveState, onSession, onWorks
       </div>
       <aside className="settings-sidebar">
         <div className="settings-preview">{previewSource?.thumbnailUrl ? <img src={previewSource.thumbnailUrl} alt="" /> : <span style={{ display: 'grid', placeItems: 'center', height: '100%', color: 'var(--line-strong)' }}>No preview</span>}</div>
-        <div className="settings-local-badge">( LOCAL BY DESIGN )</div>
+        <div className="settings-local-badge">Local by design</div>
         <div className="settings-pipeline"><h3>Pipeline status</h3><span>{tools.every(([, ok]) => ok) ? 'All tools ready' : 'Some tools missing'}</span>
           <div className="settings-runtime">{tools.map(([name, ok]) => <div key={name}><span>{name}</span><b>{ok ? 'Ready' : 'Missing'}</b></div>)}</div></div>
       </aside>
