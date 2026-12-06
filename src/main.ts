@@ -3,15 +3,16 @@ import squirrelStartup from 'electron-squirrel-startup';
 import { watch, type FSWatcher, createWriteStream, createReadStream } from 'node:fs';
 import { access, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { constants, existsSync } from 'node:fs';
+import { constants, existsSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
 import { importMacProjects } from './mac-migration';
+import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
 import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, stopMediaProcesses, tunePreview } from './media';
-import { buildReceipt, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type FeedbackReport, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
+import { buildReceipt, byteRange, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type FeedbackReport, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -19,6 +20,8 @@ if (process.platform === 'win32' && squirrelStartup) app.quit();
 
 // Redirect console.log/error/warn to a log file so diagnostics survive
 const diagLogPath = path.join(app.getPath('userData'), 'diagnostics.log');
+// ponytail: one-generation rotation keeps the log under ~10 MB.
+try { if (statSync(diagLogPath).size > 5_000_000) renameSync(diagLogPath, `${diagLogPath}.old`); } catch { /* No log yet. */ }
 const diagStream = createWriteStream(diagLogPath, { flags: 'a' });
 const origLog = console.log.bind(console);
 const origErr = console.error.bind(console);
@@ -38,6 +41,7 @@ let activeSession: StudioSession | null = null;
 const watchers = new Map<string, { watcher: FSWatcher; projectId: string }>();
 const watchTimers = new Map<string, NodeJS.Timeout>();
 
+const mediaUrl = (file: string) => pathToFileURL(file).href.replace('file://', 'local-media://local');
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 function showFatalError(title: string, error: unknown) {
@@ -92,7 +96,12 @@ async function atomicJson(file: string, value: unknown) {
 }
 
 async function loadPreferences() {
-  try { return { ...defaultPreferences(), ...JSON.parse(await readFile(preferencesPath(), 'utf8')) } as StudioPreferences; }
+  try {
+    const saved = { ...defaultPreferences(), ...JSON.parse(await readFile(preferencesPath(), 'utf8')) } as StudioPreferences;
+    // Palettes were renamed in 2.3.7; map the old saved names.
+    const renamed = ({ notflix: 'cinema', wholou: 'mint', 'disnee-plus': 'ocean' } as Record<string, StudioPreferences['palette']>)[saved.palette ?? ''];
+    return renamed ? { ...saved, palette: renamed } : saved;
+  }
   catch {
     if (process.platform === 'darwin') {
       const plist = path.join(app.getPath('home'), 'Library', 'Preferences', 'local.lq.cuttingfloor.plist');
@@ -162,9 +171,9 @@ async function refreshSourceUrls(source: StudioSource) {
   let playbackPath = source.playbackPath;
   if (playbackPath) try { await access(playbackPath); } catch { playbackPath = undefined; }
   let thumbnailUrl: string | undefined;
-  if (source.thumbnailPath) try { await access(source.thumbnailPath); thumbnailUrl = pathToFileURL(source.thumbnailPath).href; } catch { /* No cached thumbnail. */ }
-  const fileUrl = pathToFileURL(playbackPath ?? source.sourcePath).href.replace('file://', 'local-media://local');
-  return { ...source, playbackPath, fileUrl, thumbnailUrl: thumbnailUrl?.replace('file://', 'local-media://local'), missing };
+  if (source.thumbnailPath) try { await access(source.thumbnailPath); thumbnailUrl = mediaUrl(source.thumbnailPath); } catch { /* No cached thumbnail. */ }
+  const fileUrl = mediaUrl(playbackPath ?? source.sourcePath);
+  return { ...source, playbackPath, fileUrl, thumbnailUrl, missing };
 }
 
 async function loadProject(id: string, preferences: StudioPreferences) {
@@ -187,7 +196,7 @@ async function projectCards(preferences: StudioPreferences): Promise<ProjectCard
       const session = normalizeSession(JSON.parse(await readFile(sessionFile(entry.name, preferences), 'utf8')) as StudioSession);
       const thumbnailPath = session.sources.find((source) => source.thumbnailPath)?.thumbnailPath;
       let thumbnailUrl: string | undefined;
-      if (thumbnailPath) try { await access(thumbnailPath); thumbnailUrl = pathToFileURL(thumbnailPath).href.replace('file://', 'local-media://local'); } catch { /* Keep card text-only. */ }
+      if (thumbnailPath) try { await access(thumbnailPath); thumbnailUrl = mediaUrl(thumbnailPath); } catch { /* Keep card text-only. */ }
       return { id: session.id, name: session.name, updated: session.updated, thumbnailUrl, sourceCount: session.sources.length, clipCount: session.clips.length, completedCount: session.clips.filter((clip) => clip.completed).length } satisfies ProjectCard;
     } catch { return undefined; }
   }));
@@ -225,7 +234,7 @@ async function loadWorkspace() {
   }
   preferences = await persistPreferences({ ...preferences, activeProjectId: cards.length ? session.id : undefined });
   activeSession = session;
-  configureWatchers(session, preferences);
+  configureWatchers(session);
   return { session, preferences, projects: cards };
 }
 
@@ -234,7 +243,7 @@ async function createProject(name: string) {
   const session = await writeProject(emptySession(name.slice(0, 100).trim() || 'Untitled Vapormint'), preferences);
   const nextPreferences = await persistPreferences({ ...preferences, activeProjectId: session.id });
   activeSession = session;
-  configureWatchers(session, nextPreferences);
+  configureWatchers(session);
   return workspace(session, nextPreferences);
 }
 
@@ -243,7 +252,7 @@ async function openProject(id: string) {
   const session = await loadProject(id, preferences);
   const nextPreferences = await persistPreferences({ ...preferences, activeProjectId: id });
   activeSession = session;
-  configureWatchers(session, nextPreferences);
+  configureWatchers(session);
   return workspace(session, nextPreferences);
 }
 
@@ -278,7 +287,7 @@ async function deleteProject(id: string) {
   const next = remaining[0] ? await loadProject(remaining[0].id, preferences) : emptySession();
   const nextPreferences = await persistPreferences({ ...preferences, activeProjectId: remaining.length ? next.id : undefined });
   activeSession = next;
-  configureWatchers(next, nextPreferences);
+  configureWatchers(next);
   return workspace(next, nextPreferences);
 }
 
@@ -287,7 +296,7 @@ async function saveSession(session: StudioSession) {
   const preferences = await loadPreferences();
   activeSession = await writeProject(session, preferences);
   await persistPreferences({ ...preferences, activeProjectId: session.id });
-  configureWatchers(activeSession, preferences);
+  configureWatchers(activeSession);
 }
 
 async function loadReelClips(): Promise<ReelClip[]> {
@@ -302,8 +311,8 @@ async function loadReelClips(): Promise<ReelClip[]> {
         if (!source) continue;
         const filePath = source.playbackPath ?? source.sourcePath;
         try { await access(filePath); } catch { continue; }
-        const url = pathToFileURL(filePath).href.replace('file://', 'local-media://local');
-        const poster = source.thumbnailPath ? pathToFileURL(source.thumbnailPath).href.replace('file://', 'local-media://local') : undefined;
+        const url = mediaUrl(filePath);
+        const poster = source.thumbnailPath ? mediaUrl(source.thumbnailPath) : undefined;
         clips.push({ url, poster, start: clip.start, end: clip.end });
       }
       if (!session.clips.length) {
@@ -312,8 +321,8 @@ async function loadReelClips(): Promise<ReelClip[]> {
           try { await access(filePath); } catch { continue; }
           const dur = source.sourceAnalysis?.duration ?? 0;
           if (dur <= 0) continue;
-          const url = pathToFileURL(filePath).href.replace('file://', 'local-media://local');
-          const poster = source.thumbnailPath ? pathToFileURL(source.thumbnailPath).href.replace('file://', 'local-media://local') : undefined;
+          const url = mediaUrl(filePath);
+          const poster = source.thumbnailPath ? mediaUrl(source.thumbnailPath) : undefined;
           const count = Math.min(4, Math.max(1, Math.floor(dur / 10)));
           for (let i = 0; i < count; i++) { const start = Math.random() * Math.max(0, dur - 5); clips.push({ url, poster, start, end: Math.min(start + 5, dur) }); }
         }
@@ -333,6 +342,15 @@ function episodeLabel(file: string, index: number, episodic: boolean) {
   return match?.[0].toUpperCase() ?? (episodic ? `S01E${String(index + 1).padStart(2, '0')}` : name);
 }
 
+// One cancellable background task at a time; task:cancel aborts it.
+async function runTask<T>(work: (signal: AbortSignal) => Promise<T>) {
+  taskController?.abort();
+  const controller = new AbortController();
+  taskController = controller;
+  try { return await work(controller.signal); }
+  finally { if (taskController === controller) taskController = null; }
+}
+
 const sendTaskProgress = (progress: { percent: number; message: string }) => mainWindow?.webContents.send('task:progress', progress);
 
 async function importVideos(session: StudioSession, mode: 'files' | 'season' | 'watch') {
@@ -345,15 +363,10 @@ async function importVideos(session: StudioSession, mode: 'files' | 'season' | '
   const fresh = files.filter((file) => !known.has(path.resolve(file).toLowerCase()));
   const preferences = await loadPreferences();
   const sources: StudioSource[] = [];
-  taskController?.abort();
-  const controller = new AbortController();
-  taskController = controller;
-  try {
-    for (const [index, file] of fresh.entries()) sources.push(await prepareSource(file, episodeLabel(file, index, directory), projectFolder(session, preferences), sendTaskProgress, controller.signal));
-  } finally {
-    if (taskController === controller) taskController = null;
-  }
-  if (watchFolder) configureWatchers({ ...session, sources: [...session.sources, ...sources], watchFolders: [...new Set([...session.watchFolders, watchFolder])] }, preferences);
+  await runTask(async (signal) => {
+    for (const [index, file] of fresh.entries()) sources.push(await prepareSource(file, episodeLabel(file, index, directory), projectFolder(session, preferences), sendTaskProgress, signal));
+  });
+  if (watchFolder) configureWatchers({ ...session, sources: [...session.sources, ...sources], watchFolders: [...new Set([...session.watchFolders, watchFolder])] });
   return { sources, watchFolder };
 }
 
@@ -375,7 +388,8 @@ async function scanWatchedFolder(folder: string, preferences: StudioPreferences,
   }
 }
 
-function configureWatchers(session: StudioSession, preferences: StudioPreferences) {
+// Watchers read preferences when they fire, so a library change takes effect without recreating them.
+function configureWatchers(session: StudioSession) {
   const wanted = new Set(session.watchFolders);
   for (const [folder, active] of watchers) if (!wanted.has(folder) || active.projectId !== session.id) { active.watcher.close(); watchers.delete(folder); }
   for (const folder of wanted) if (!watchers.has(folder)) {
@@ -383,7 +397,7 @@ function configureWatchers(session: StudioSession, preferences: StudioPreference
       const watcher = watch(folder, () => {
         const previous = watchTimers.get(folder);
         if (previous) clearTimeout(previous);
-        watchTimers.set(folder, setTimeout(() => void scanWatchedFolder(folder, preferences, session.id).catch((error) => sendTaskProgress({ percent: 0, message: `Watch folder: ${error.message}` })), 1200));
+        watchTimers.set(folder, setTimeout(() => void loadPreferences().then((current) => scanWatchedFolder(folder, current, session.id)).catch((error) => sendTaskProgress({ percent: 0, message: `Watch folder: ${error.message}` })), 1200));
       });
       watcher.on('error', (error) => { watcher.close(); watchers.delete(folder); sendTaskProgress({ percent: 0, message: `Watch folder: ${error.message}` }); });
       watchers.set(folder, { watcher, projectId: session.id });
@@ -394,22 +408,17 @@ function configureWatchers(session: StudioSession, preferences: StudioPreference
 async function downloadVideo(session: StudioSession, url: string, downloadFolder?: string, browser?: DownloadBrowser) {
   const publicUrl = assertPublicVideoUrl(url);
   const preferences = await loadPreferences();
-  taskController?.abort();
-  const controller = new AbortController();
-  taskController = controller;
-  try {
+  return runTask(async (signal) => {
     sendTaskProgress({ percent: 1, message: 'Connecting to the public video source' });
-    const sourcePath = await downloadPublicVideo(publicUrl, downloadFolder ?? session.downloadPath ?? preferences.downloadPath, controller.signal, (progress) => sendTaskProgress({ percent: Math.max(1, progress.percent * 0.65), message: progress.message }), browser);
-    return await prepareSource(sourcePath, path.basename(sourcePath, path.extname(sourcePath)), projectFolder(session, preferences), (progress) => sendTaskProgress({ percent: 65 + progress.percent * 0.35, message: progress.message }), controller.signal);
-  } finally {
-    if (taskController === controller) taskController = null;
-  }
+    const sourcePath = await downloadPublicVideo(publicUrl, downloadFolder ?? session.downloadPath ?? preferences.downloadPath, signal, (progress) => sendTaskProgress({ percent: Math.max(1, progress.percent * 0.65), message: progress.message }), browser);
+    return await prepareSource(sourcePath, path.basename(sourcePath, path.extname(sourcePath)), projectFolder(session, preferences), (progress) => sendTaskProgress({ percent: 65 + progress.percent * 0.35, message: progress.message }), signal);
+  });
 }
 
 async function savePreferences(preferences: StudioPreferences) {
   const saved = await persistPreferences({ ...defaultPreferences(), ...preferences });
   applyWindowTheme(saved.theme);
-  if (activeSession) configureWatchers(activeSession, saved);
+  if (activeSession) configureWatchers(activeSession);
   return saved;
 }
 
@@ -442,7 +451,7 @@ async function changeLibrary(session: StudioSession, libraryPath: string) {
   const next = selected ? await loadProject(selected.id, nextPreferences) : emptySession();
   const savedPreferences = await persistPreferences({ ...nextPreferences, activeProjectId: selected?.id });
   activeSession = next;
-  configureWatchers(next, savedPreferences);
+  configureWatchers(next);
   return { session: next, preferences: savedPreferences, projects: cards };
 }
 
@@ -537,19 +546,12 @@ else void app.whenReady().then(async () => {
   ipcMain.handle('project:delete', (_event, id: string) => deleteProject(id));
   ipcMain.handle('session:save', (_event, session: StudioSession) => saveSession(session));
   ipcMain.handle('source:import', (_event, session: StudioSession, mode: 'files' | 'season' | 'watch') => importVideos(session, mode));
-  ipcMain.handle('source:reanalyze', async (_event, sourcePath: string) => {
-    taskController?.abort();
-    const controller = new AbortController();
-    taskController = controller;
-    try {
-      sendTaskProgress({ percent: 5, message: 'Sampling cadence, timing, color, and decode health' });
-      const analysis = await probeMedia(sourcePath, controller.signal);
-      sendTaskProgress({ percent: 100, message: 'Source guidance updated' });
-      return analysis;
-    } finally {
-      if (taskController === controller) taskController = null;
-    }
-  });
+  ipcMain.handle('source:reanalyze', (_event, sourcePath: string) => runTask(async (signal) => {
+    sendTaskProgress({ percent: 5, message: 'Sampling cadence, timing, color, and decode health' });
+    const analysis = await probeMedia(sourcePath, signal);
+    sendTaskProgress({ percent: 100, message: 'Source guidance updated' });
+    return analysis;
+  }));
   ipcMain.handle('source:download', (_event, session: StudioSession, url: string, downloadFolder?: string, browser?: DownloadBrowser) => downloadVideo(session, url, downloadFolder, browser));
   ipcMain.handle('preferences:save', (_event, preferences: StudioPreferences) => savePreferences(preferences));
   ipcMain.handle('library:change', (_event, session: StudioSession, libraryPath: string) => changeLibrary(session, libraryPath));
@@ -575,7 +577,7 @@ else void app.whenReady().then(async () => {
     const safeRequest = request.exportRoot ? request : { ...request, exportRoot: prefs.exportPath };
     console.log('[previewTune] exportRoot=', JSON.stringify(safeRequest.exportRoot), 'sourcePath=', JSON.stringify(safeRequest.source?.sourcePath));
     try {
-      return await tunePreview(safeRequest, settings, new AbortController().signal, (percent, message) => { mainWindow?.webContents.send('previewTuneProgress', { percent, message }); });
+      return await runTask((signal) => tunePreview(safeRequest, settings, signal, (percent, message) => { mainWindow?.webContents.send('previewTuneProgress', { percent, message }); }));
     } catch (e) { console.error('[previewTune] FAILED', e); throw e; }
   });
   ipcMain.handle('task:cancel', () => { exportController?.abort(); taskController?.abort(); });
@@ -589,8 +591,7 @@ else void app.whenReady().then(async () => {
   // apps that don't run a signed Squirrel feed server.
   const GITHUB_REPO = 'codingwnicole/vapormint';
   const RELEASE_PAGE = `https://github.com/${GITHUB_REPO}/releases`;
-  const semver = (v: string) => v.replace(/^v/, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const isNewer = (a: string, b: string) => { const x = semver(a), y = semver(b); for (let i = 0; i < 3; i++) { if ((x[i] ?? 0) > (y[i] ?? 0)) return true; if ((x[i] ?? 0) < (y[i] ?? 0)) return false; } return false; };
+  const isNewer = (a: string, b: string) => newerVersion(a.replace(/^v/, ''), b.replace(/^v/, ''));
   let latestRelease: { tag: string; url: string; release?: Release } | null = null;
   const sendUpdate = (info: UpdateInfo) => mainWindow?.webContents.send('update:progress', info);
 
@@ -619,7 +620,7 @@ else void app.whenReady().then(async () => {
     if (squirrelInstalled && latestRelease?.release?.assets?.some((asset) => asset.name === 'RELEASES')) {
       const { tag } = latestRelease;
       const reply = (info: UpdateInfo) => { sendUpdate(info); return info; };
-      reply({ status: 'downloading', version: tag, message: `Downloading Vapormint ${tag} (about 350 MB) — keep working, you'll be asked to restart`, percent: 50 });
+      reply({ status: 'downloading', version: tag, message: `Downloading Vapormint ${tag} — keep working, you'll be asked to restart`, percent: 50 });
       await new Promise<void>((resolve) => {
         const done = () => { autoUpdater.removeAllListeners('update-downloaded'); autoUpdater.removeAllListeners('update-not-available'); autoUpdater.removeAllListeners('error'); resolve(); };
         autoUpdater.once('update-downloaded', async () => {
@@ -680,7 +681,8 @@ else void app.whenReady().then(async () => {
         // Rename the running app aside instead of deleting it — macOS cannot
         // rm files that are memory-mapped by the running process (ENOTEMPTY).
         await rename(dest, old);
-        await rename(staged, dest);
+        try { await rename(staged, dest); }
+        catch (error) { await rename(old, dest).catch(() => {}); throw error; }
         await rm(old, { recursive: true, force: true }).catch(() => {});
       } finally { await capture('hdiutil', ['detach', mountPoint, '-force']).catch(() => {}); }
       await rm(dmgPath, { force: true }).catch(() => {});
@@ -706,16 +708,15 @@ else void app.whenReady().then(async () => {
   ipcMain.handle('tools:check', async (): Promise<ToolVersionInfo[]> => {
     if (process.platform === 'darwin') return checkMacToolUpdates();
     const runtime = await getRuntimeStatus();
+    // ponytail: only yt-dlp is checked; the bundled ffmpeg build has no comparable release version and can't update in place.
     const checks: Array<{ name: string; key: keyof NonNullable<typeof runtime.versions>; repo: string }> = [
       { name: 'yt-dlp', key: 'ytDlp', repo: 'yt-dlp/yt-dlp' },
-      { name: 'ffmpeg', key: 'ffmpeg', repo: 'BtbN/FFmpeg-Builds' },
     ];
     return Promise.all(checks.map(async ({ name, key, repo }): Promise<ToolVersionInfo> => {
       const current = runtime.versions?.[key] ?? '';
       try {
         const latest = await toolLatestVersion(repo);
-        // ponytail: naive string compare — good enough for YYYY.MM.DD (yt-dlp) and semver-ish tags
-        const updateAvailable = !!current && !!latest && latest.replace(/^v/, '') !== current.replace(/^v/, '').split('-')[0];
+        const updateAvailable = !!current && !!latest && isNewer(latest, current.split('-')[0]);
         return { name, current, latest, updateAvailable, checkFailed: false, note: updateAvailable ? `${latest} available` : 'Up to date' };
       } catch {
         return { name, current, latest: '', updateAvailable: false, checkFailed: true, note: 'Version check failed (offline?)' };
@@ -751,7 +752,7 @@ else void app.whenReady().then(async () => {
   });
   ipcMain.handle('feedback:open', async (_event, url: string) => {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || !parsed.hostname.endsWith('github.com'))
+    if (parsed.protocol !== 'https:' || (parsed.hostname !== 'github.com' && !parsed.hostname.endsWith('.github.com')))
       throw new Error('Only HTTPS GitHub links can be opened.');
     await shell.openExternal(parsed.href);
   });
@@ -759,14 +760,16 @@ else void app.whenReady().then(async () => {
   protocol.handle('local-media', async (req) => {
     const filePath = decodeURIComponent(new URL(req.url).pathname).replace(/^\/([A-Z]:)/, '$1');
     if (!filePath.match(/\.(mp4|m4v|mkv|mov|avi|webm|ts|m2ts|mts|mpg|mpeg|wmv|flv|gif|png|jpg|jpeg|webp|bmp|tiff?)$/i)) return new Response('Forbidden', { status: 403 });
-    const total = (await stat(filePath)).size;
-    const range = req.headers.get('range')?.match(/bytes=(\d+)-(\d*)/);
-    const start = range ? Number(range[1]) : 0;
-    const end = range?.[2] ? Number(range[2]) : total - 1;
+    const total = await stat(filePath).then((info) => info.size, () => -1);
+    if (total < 0) return new Response('Not found', { status: 404 });
+    const header = req.headers.get('range');
+    const range = byteRange(header, total);
+    if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
+    const { start, end } = range;
     const mimeTypes: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.gif': 'image/gif', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
     const headers: Record<string, string> = { 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Content-Type': mimeTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream' };
-    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
-    return new Response(Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream, { status: range ? 206 : 200, headers });
+    if (header) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+    return new Response(Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream, { status: header ? 206 : 200, headers });
   });
   createWindow((await loadPreferences()).theme);
   app.on('second-instance', () => { if (mainWindow?.isMinimized()) mainWindow.restore(); mainWindow?.show(); mainWindow?.focus(); });

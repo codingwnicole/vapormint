@@ -7,7 +7,6 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { selectYtDlpAsset, newerVersion, type YtDlpRelease } from './tool-updates';
-import { fileURLToPath } from 'node:url';
 import { assertPublicVideoUrl, downloadCookieArguments, downloadFailureMessage, frameTimingEvidence, outputDimensions, scanEvidenceFromSamples, type ClipRecipe, type DownloadBrowser, type ExportRequest, type FrameTimingEvidence, type GuidanceConfidence, type PixelEvidence, type PreviewSettings, type RuntimeStatus, type SourceAnalysis, type StudioSource, type TaskProgress } from './shared';
 
 export interface ProcessingResult {
@@ -152,18 +151,9 @@ async function verifyPlugins(vspipe: string): Promise<string | null> {
 
 // Locate the bundled ffprobe + the cf_analysis.py brain script. The brain lives
 // next to the app source (scripts/cf_analysis.py) in dev and is copied into
-// resources/ at build time (see package.json "files").
+// resources/ at build time (forge extraResource).
 function brainPaths() {
-  const candidates = [
-    path.join(process.resourcesPath, 'scripts', 'cf_analysis.py'),
-    path.join(app.getAppPath(), 'scripts', 'cf_analysis.py'),
-  ];
-  try {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    candidates.unshift(path.join(here, '..', 'scripts', 'cf_analysis.py'), path.join(here, 'scripts', 'cf_analysis.py'));
-  } catch { /* import.meta.url unavailable — rely on resourcesPath/appPath */ }
-  for (const candidate of candidates) { try { if (existsSync(candidate)) return candidate; } catch { /* keep searching */ } }
-  return candidates[0];
+  return path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'scripts', 'cf_analysis.py');
 }
 
 interface BrainResult {
@@ -358,7 +348,10 @@ export async function prepareSource(sourcePath: string, episodeLabel: string, pr
   onProgress({ percent: 95, message: `Indexing ${path.basename(sourcePath)} for fast exports` });
   try {
     await preIndexSource(sourcePath, (p) => onProgress({ percent: 95 + p.percent * 0.04, message: p.message }), signal);
-  } catch { /* Index will be built on first export instead — not fatal. */ }
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    /* Index will be built on first export instead — not fatal. */
+  }
   onProgress({ percent: 100, message: `Ready: ${episodeLabel}` });
   return {
     id, sourcePath, playbackPath, thumbnailPath, fileUrl: pathToFileURL(playbackPath ?? sourcePath).href.replace('file://', 'local-media://local'),
@@ -372,7 +365,7 @@ export async function downloadPublicVideo(value: string, downloadFolder: string,
   await mkdir(downloadFolder, { recursive: true });
   const command = await executable('yt-dlp');
   const ffmpegFolder = path.dirname(await executable('ffmpeg'));
-  const args = ['--no-playlist', '--newline', '--restrict-filenames', '--no-overwrites', '--continue', '--ffmpeg-location', ffmpegFolder, ...downloadCookieArguments(browser), '-f', 'bv*+ba/b', '--merge-output-format', 'mkv', '-P', downloadFolder, '-o', '%(title).180B [%(id)s].%(ext)s', '--print', 'after_move:filepath', url];
+  const args = ['--no-playlist', '--newline', '--progress', '--restrict-filenames', '--no-overwrites', '--continue', '--ffmpeg-location', ffmpegFolder, ...downloadCookieArguments(browser), '-f', 'bv*+ba/b', '--merge-output-format', 'mkv', '-P', downloadFolder, '-o', '%(title).180B [%(id)s].%(ext)s', '--print', 'after_move:filepath', url];
   return new Promise<string>((resolve, reject) => {
     const child = spawnTool(command, args, signal);
     let output = '';
@@ -401,12 +394,13 @@ export async function downloadPublicVideo(value: string, downloadFolder: string,
 // ponytail: pre-index at import time so exports start instantly
 async function preIndexSource(sourcePath: string, onProgress: (progress: TaskProgress) => void, signal?: AbortSignal) {
   const vspipeCommand = await executable('vspipe');
-  const script = `import vapoursynth as vs\nclip = vs.core.bs.VideoSource(source=${JSON.stringify(sourcePath)}, cachemode=1)\nclip[0].copy()  # force index\nclip.set_output()`;
+  const script = `import vapoursynth as vs\nclip = vs.core.bs.VideoSource(source=${JSON.stringify(sourcePath)}, cachemode=1)\nclip.set_output()`;
   const scriptPath = path.join(tmpdir(), `vapormint-index-${crypto.randomUUID()}.vpy`);
   await writeFile(scriptPath, script);
   try {
-    const child = spawnTool(vspipeCommand, ['-c', 'y4m', '--progress', scriptPath, '-'], signal);
-    child.stdout.resume(); // drain stdout, we don't need it
+    // --info evaluates the script (which builds the index) without rendering every frame.
+    const child = spawnTool(vspipeCommand, ['--info', scriptPath, '-'], signal);
+    child.stdout.resume();
     await new Promise<void>((resolve, reject) => {
       child.stderr.on('data', (chunk: Buffer) => {
         const text = chunk.toString();

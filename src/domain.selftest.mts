@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
-import { aspectRatio, applyLook, assertPublicVideoUrl, defaultRecipe, downloadFailureMessage, downloadCookieArguments, fitCropToAspect, frameTimingEvidence, joinTouchingClips, moveCrop, normalizeClipRange, orientedSourceDimensions, outputDimensions, pixelAdvice, readyWithRecipe, safeFileName, scanEvidenceFromSamples, sourceGuidanceItems, sourceVerdict, setCropEdge, suggestedRecipePatch, suggestedRecipes, buildReceipt, previewSettingsForEvidence, runPreviewLoop, previewSettingsToRecipePatch } from './shared.ts';
+import { byteRange, aspectRatio, applyLook, assertPublicVideoUrl, defaultRecipe, downloadFailureMessage, downloadCookieArguments, fitCropToAspect, frameTimingEvidence, joinTouchingClips, moveCrop, normalizeClipRange, orientedSourceDimensions, outputDimensions, pixelAdvice, readyWithRecipe, safeFileName, scanEvidenceFromSamples, sourceGuidanceItems, sourceVerdict, setCropEdge, suggestedRecipePatch, suggestedRecipes, buildReceipt, previewSettingsForEvidence, runPreviewLoop, previewSettingsToRecipePatch } from './shared.ts';
 
+assert.deepEqual(byteRange(undefined, 100), { start: 0, end: 99 });
+assert.deepEqual(byteRange('bytes=10-', 100), { start: 10, end: 99 });
+assert.deepEqual(byteRange('bytes=0-999999', 100), { start: 0, end: 99 });
+assert.deepEqual(byteRange('bytes=-30', 100), { start: 70, end: 99 });
+assert.equal(byteRange('bytes=100-', 100), null);
+assert.equal(byteRange('bytes=-', 100), null);
 assert.deepEqual(normalizeClipRange(2, 1, 10, 25), { start: 1, end: 2 });
 assert.deepEqual(normalizeClipRange(-4, 99, 5, 10), { start: 0, end: 5 });
 assert.deepEqual(normalizeClipRange(5, 5, 5, 10), { start: 4.9, end: 5 });
