@@ -535,7 +535,7 @@ export function suggestedRecipes(analysis: SourceAnalysis | undefined, recipe?: 
   return out;
 }
 
-export function suggestedRecipePatch(analysis: SourceAnalysis, recipe?: ClipRecipe): Partial<ClipRecipe> {
+export function suggestedRecipePatch(analysis: SourceAnalysis, recipe?: ClipRecipe): Pick<ClipRecipe, 'look' | 'denoise' | 'denoiseStrength' | 'sharpen' | 'sharpenStrength' | 'deband' | 'motion' | 'deinterlace' | 'fieldOrder' | 'colorManagement'> {
   const confirmedInterlace = analysis.scanType === 'Interlaced' && analysis.scanEvidence?.classification === 'Interlaced' && analysis.scanEvidence.confidence === 'High';
   const banding = analysis.banding ?? 0;
   // Methodology (from the 13 footage-type tutorials): cleanup is only auto-enabled when the

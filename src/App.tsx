@@ -62,6 +62,12 @@ const welcomeSteps = [
 
 const framingKeys = new Set(['cropTop', 'cropBottom', 'cropLeft', 'cropRight', 'aspectPreset', 'customRatioWidth', 'customRatioHeight', 'masterSize', 'masterWidth', 'masterHeight', 'restoration', 'rotation']);
 const lookOnly = (recipe: ClipRecipe) => JSON.stringify(Object.entries(recipe).filter(([key]) => !framingKeys.has(key)));
+/** A clip nobody tuned or styled gets the brain's recipe from the source scan; anything touched is left alone. */
+const withBrain = (clip: SessionClip, source: StudioSource): SessionClip => {
+  if (clip.selfTuned || clip.preserveImportedRecipe || lookOnly(clip.recipe) !== lookOnly(defaultRecipe())) return clip;
+  const patch = suggestedRecipePatch(source.sourceAnalysis, clip.recipe);
+  return { ...clip, recipe: { ...clip.recipe, ...patch }, selfTuned: patch };
+};
 
 // Why each self-tune result is on; shown in the result list.
 const fixWhy: Record<string, string> = {
@@ -109,7 +115,7 @@ export default function App() {
   const [exportStartedAt, setExportStartedAt] = useState<number>();
   const [tuning, setTuning] = useState(false);
   const [tuneStatus, setTuneStatus] = useState('');
-  const [tuneResult, setTuneResult] = useState<{ converged: boolean; rounds: number; fixes: string[] } | null>(null);
+  const [tuneResult, setTuneResult] = useState<{ clipId: string; converged: boolean; rounds: number; fixes: string[] } | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number; message: string } | null>(null);
   const [taskStartedAt, setTaskStartedAt] = useState<number>();
   const [taskKind, setTaskKind] = useState<'download' | 'import'>();
@@ -412,10 +418,30 @@ export default function App() {
     setSession((current) => current ? { ...current, clips: current.clips.map((clip) => clip.id === clipId ? { ...clip, ...patch } : clip) } : current);
   };
 
-  const updateRecipe = (patch: Partial<ClipRecipe>) => {
-    if (!selectedClip) return;
-    const clipId = selectedClip.id;
-    setSession((current) => current ? { ...current, clips: current.clips.map((clip) => clip.id === clipId ? readyWithRecipe(clip, { ...clip.recipe, ...patch }) : clip) } : current);
+  const updateRecipe = (patch: Partial<ClipRecipe>, clipId = selectedClip?.id) => {
+    if (!clipId) return;
+    setSession((current) => current ? { ...current, clips: current.clips.map((clip) => {
+      if (clip.id !== clipId) return clip;
+      let recipe = { ...clip.recipe, ...patch };
+      let selfTuned = clip.selfTuned;
+      // Self-tuned sharpen follows crop/size/rotation changes until the user sets it by hand.
+      const source = current.sources.find((item) => item.id === clip.sourceId);
+      const followsSize = source && clip.recipe.sharpen !== 'Off' && selfTuned?.sharpenStrength === clip.recipe.sharpenStrength && (patch.sharpenStrength ?? clip.recipe.sharpenStrength) === clip.recipe.sharpenStrength;
+      if (followsSize) {
+        const sharpenStrength = suggestedRecipePatch(source.sourceAnalysis, recipe).sharpenStrength;
+        recipe = { ...recipe, sharpenStrength };
+        selfTuned = { ...selfTuned, sharpenStrength };
+      }
+      return { ...readyWithRecipe(clip, recipe), selfTuned };
+    }) } : current);
+  };
+
+  // Clips never opened in Process (so never self-tuned) still export with the brain's recipe.
+  const ensureBrain = (clips: SessionClip[]) => {
+    const out = clips.map((clip) => { const source = session?.sources.find((item) => item.id === clip.sourceId); return source ? withBrain(clip, source) : clip; });
+    const changed = new Map(out.filter((clip, index) => clip !== clips[index]).map((clip) => [clip.id, clip]));
+    if (changed.size) setSession((current) => current ? { ...current, clips: current.clips.map((clip) => changed.get(clip.id) ?? clip) } : current);
+    return out;
   };
 
   const applyRecipeToOtherClips = () => {
@@ -423,7 +449,9 @@ export default function App() {
     const count = session.clips.filter((clip) => clip.id !== selectedClip.id && !clip.completed).length;
     if (!count) return;
     setUndo({ session, selectedClipId });
-    setSession({ ...session, clips: session.clips.map((clip) => clip.id === selectedClip.id || clip.completed ? clip : readyWithRecipe(clip, { ...selectedClip.recipe })) });
+    // Cadence and color belong to the source, so clips from another source keep the brain's pick for theirs.
+    const own = (clip: SessionClip) => { const source = clip.sourceId === selectedClip.sourceId ? undefined : session.sources.find((item) => item.id === clip.sourceId); if (!source) return {}; const brain = suggestedRecipePatch(source.sourceAnalysis, clip.recipe); return { deinterlace: brain.deinterlace, fieldOrder: brain.fieldOrder, colorManagement: brain.colorManagement }; };
+    setSession({ ...session, clips: session.clips.map((clip) => clip.id === selectedClip.id || clip.completed ? clip : readyWithRecipe(clip, { ...selectedClip.recipe, ...own(clip) })) });
     setNotice({ kind: 'info', message: `Recipe copied to ${count} unfinished clip${count === 1 ? '' : 's'}.` });
     setStatus(`Recipe copied to ${count} unfinished clip${count === 1 ? '' : 's'}`);
   };
@@ -481,12 +509,13 @@ export default function App() {
     if (!source) return setStatus('The source for this clip is unavailable.');
     const projectId = session.id;
     const clipId = selectedClip.id;
-    const exportedRecipe = selectedClip.recipe;
+    const [clip] = ensureBrain([selectedClip]);
+    const exportedRecipe = clip.recipe;
     try {
       setProgress({ clipId: selectedClip.id, percent: 0, message: 'Preparing export' });
       setExportStartedAt(Date.now());
       setStatus('Starting VapourSynth…');
-      const completed = await window.cuttingFloor.exportClip({ source, clip: selectedClip, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath });
+      const completed = await window.cuttingFloor.exportClip({ source, clip, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath });
       if (completed) {
         const latestClip = sessionRef.current?.id === projectId ? sessionRef.current.clips.find((clip) => clip.id === clipId) : undefined;
         const recipeChanged = Boolean(latestClip && JSON.stringify(latestClip.recipe) !== JSON.stringify(exportedRecipe));
@@ -510,6 +539,9 @@ export default function App() {
     const source = session?.sources.find((item) => item.id === selectedClip.sourceId);
     if (!source) return setStatus('The source for this clip is unavailable.');
     const clipId = selectedClip.id;
+    const initialEvidence = { combPixels: source.sourceAnalysis.combPixels ?? 0, distinctLumaLevels: source.sourceAnalysis.distinctLumaLevels ?? 256, neighborDiff: source.sourceAnalysis.noise ?? 0 };
+    // Strengths use the recipe as it is when tuning finishes (the size may change mid-tune).
+    const brainNow = () => suggestedRecipePatch(source.sourceAnalysis, sessionRef.current?.clips.find((clip) => clip.id === clipId)?.recipe ?? selectedClip.recipe);
     const stop = window.cuttingFloor.onPreviewTuneProgress((prog) => setTuneStatus(prog.message));
     try {
       setTuning(true);
@@ -521,11 +553,9 @@ export default function App() {
         setTuneStatus(`Round ${round} · rendering preview`);
         return window.cuttingFloor.tunePreview({ source, clip: selectedClip, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath }, settings);
       };
-      const initialEvidence = { combPixels: source.sourceAnalysis.combPixels ?? 0, distinctLumaLevels: source.sourceAnalysis.distinctLumaLevels ?? 256, neighborDiff: source.sourceAnalysis.noise ?? 0 };
       const result = await runPreviewLoop(previewSettingsForEvidence(initialEvidence), 5, renderAndAnalyze);
-      const latest = sessionRef.current?.clips.find((clip) => clip.id === clipId)?.recipe ?? selectedClip.recipe;
-      const patch = previewSettingsToRecipePatch(result.settings, suggestedRecipePatch(source.sourceAnalysis, latest));
-      updateRecipe(patch);
+      const patch = previewSettingsToRecipePatch(result.settings, brainNow());
+      updateRecipe(patch, clipId);
       updateClip(clipId, { selfTuned: patch });
       // Update the source's pixel evidence so Source Guidance reflects what
       // self-tune actually measured on rendered preview pixels.
@@ -535,18 +565,24 @@ export default function App() {
         setSession((current) => current ? { ...current, sources: current.sources.map((s) => s.id === srcId ? { ...s, sourceAnalysis: { ...s.sourceAnalysis, combPixels: lastAnalysis.evidence.combPixels, distinctLumaLevels: lastAnalysis.evidence.distinctLumaLevels, noise: lastAnalysis.evidence.neighborDiff } } : s) } : current);
       }
       const fixes = Object.entries({ deinterlace: result.settings.deinterlace, deband: result.settings.deband, denoise: result.settings.denoise, sharpen: result.settings.sharpen }).filter(([, on]) => on).map(([k]) => k);
-      setTuneResult({ converged: result.converged, rounds: result.rounds.length, fixes });
+      setTuneResult({ clipId, converged: result.converged, rounds: result.rounds.length, fixes });
       setTuneStatus(result.converged ? `Converged after ${result.rounds.length} round${result.rounds.length === 1 ? '' : 's'}` : `Stopped after ${result.rounds.length} rounds (no further improvement)`);
       setStatus(fixes.length ? `Self-tune set: ${fixes.join(', ')}. Ready to export.` : 'Self-tune found nothing to add. Ready to export.');
     } catch (error) {
       if (isAbort(error)) setTuneStatus('Self-tune cancelled');
-      else reportError(error);
+      else {
+        // Never leave the clip unprocessed: fall back to the source scan's recipe.
+        const patch = previewSettingsToRecipePatch(previewSettingsForEvidence(initialEvidence), brainNow());
+        updateRecipe(patch, clipId);
+        updateClip(clipId, { selfTuned: patch });
+        reportError(`Self-tune couldn't render a preview, so the recipe was set from the source scan instead. ${errorMessage(error)}`);
+      }
     } finally { stop(); setTuning(false); setTuneStatus(''); }
   };
 
   const exportAll = async () => {
     if (!session || !preferences || busy || tuning) return;
-    const readyClips = session.clips.filter((clip) => !clip.completed);
+    const readyClips = ensureBrain(session.clips.filter((clip) => !clip.completed));
     if (!readyClips.length) return;
     const projectId = session.id;
     const failed: string[] = [];
@@ -669,9 +705,9 @@ export default function App() {
         onApplyRecipeToOtherClips={applyRecipeToOtherClips}
         onResetAll={resetCompleted}
         onFind={() => setView('find')}
-        onTune={tuneSelected} tuning={tuning} tuneStatus={tuneStatus} tuneResult={tuneResult} busy={busy}
+        onTune={tuneSelected} tuning={tuning} tuneStatus={tuneStatus} tuneResult={tuneResult?.clipId === selectedClip?.id ? tuneResult : null} busy={busy}
         onLook={(look) => selectedClip && updateRecipe(applyLook(selectedClip.recipe, look, selectedSource?.sourceAnalysis))}
-        onAspect={(aspectPreset) => { if (!selectedClip || !selectedSource) return; const oriented = orientedSourceDimensions(selectedSource.sourceAnalysis.width, selectedSource.sourceAnalysis.height, selectedClip.recipe.rotation); const next = fitCropToAspect({ ...selectedClip.recipe, aspectPreset }, oriented.width, oriented.height); const auto = selectedClip.selfTuned?.sharpenStrength === selectedClip.recipe.sharpenStrength; updateRecipe(auto ? { ...next, sharpenStrength: suggestedRecipePatch(selectedSource.sourceAnalysis, next).sharpenStrength } : next); }}
+        onAspect={(aspectPreset) => { if (!selectedClip || !selectedSource) return; const oriented = orientedSourceDimensions(selectedSource.sourceAnalysis.width, selectedSource.sourceAnalysis.height, selectedClip.recipe.rotation); updateRecipe(fitCropToAspect({ ...selectedClip.recipe, aspectPreset }, oriented.width, oriented.height)); }}
         onCrop={(edge, value) => { if (!selectedClip || !selectedSource) return; const oriented = orientedSourceDimensions(selectedSource.sourceAnalysis.width, selectedSource.sourceAnalysis.height, selectedClip.recipe.rotation); updateRecipe(setCropEdge(selectedClip.recipe, edge, value, oriented.width, oriented.height)); }}
       />}
       {view === 'settings' && <Settings session={session} preferences={preferences} runtime={runtime} saveState={saveState} onSession={setSession} onWorkspace={applyWorkspace} onPreferences={savePreferences} onError={reportError} onNotice={(message) => { setUndo(undefined); setNotice({ kind: 'info', message }); }} onShowWelcome={() => { setWelcomeStep(0); setShowWelcome(true); }} />}
@@ -942,7 +978,7 @@ interface ProcessProps {
   onTune(): void;
   tuning: boolean;
   tuneStatus: string;
-  tuneResult: { converged: boolean; rounds: number; fixes: string[] } | null;
+  tuneResult: { clipId: string; converged: boolean; rounds: number; fixes: string[] } | null;
   busy: boolean;
 }
 
