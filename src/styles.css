@@ -679,6 +679,10 @@ body, .app-shell, .titlebar { transition: background .2s ease, color .2s ease; }
   .recipe-panel > .crop-editor, .recipe-panel > .recipe-inspector { overflow: visible; border-left: 0; }
 }
 
+.crop-preview .still-compare { position: absolute; object-fit: fill; pointer-events: none; }
+.still-row { width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 12px; color: var(--muted); font-size: 12px; }
+.still-row input[type=range] { flex: 1; accent-color: var(--accent); }
+
 /* ===== Responsive ===== */
 @media (max-width: 1150px) {
   .clip-queue { flex-basis: 240px; }

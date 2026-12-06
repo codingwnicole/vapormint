@@ -524,11 +524,13 @@ function codecArguments(recipe: ClipRecipe) {
   return [...clean, '-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-c:a', 'pcm_s16le'];
 }
 
+const debandFilter = 'deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16:blur=1';
+
 function vapourSynthFfmpegArguments(request: ExportRequest, outputPath: string) {
   const { clip, source } = request;
   const color = colorPipeline(clip.recipe, source.sourceAnalysis.colorSpace);
   const filters = [...color.filters];
-  if (clip.recipe.deband) filters.push('deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16:blur=1');
+  if (clip.recipe.deband) filters.push(debandFilter);
   if (clip.recipe.fade) filters.push('fade=t=in:st=0:d=0.20', `fade=t=out:st=${Math.max(0, clip.end - clip.start - 0.25).toFixed(3)}:d=0.25`);
   const args = ['-hide_banner', '-y', '-f', 'yuv4mpegpipe', '-i', 'pipe:0', '-ss', clip.start.toFixed(6), '-t', (clip.end - clip.start).toFixed(6), '-i', source.sourcePath, '-map', '0:v:0', '-map', '1:a:0?'];
   if (filters.length) args.push('-vf', filters.join(','));
@@ -560,7 +562,7 @@ function compatibilityFilters(request: ExportRequest) {
   if (recipe.sharpen === 'Adaptive' && recipe.sharpenStrength > 0.01) filters.push(`cas=${Math.min(1, recipe.sharpenStrength).toFixed(2)}`);
   const color = colorPipeline(recipe, colorSpace);
   filters.push(...color.filters);
-  if (recipe.deband) filters.push('deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16:blur=1');
+  if (recipe.deband) filters.push(debandFilter);
   if (recipe.motion !== 'Original') filters.push(`minterpolate=fps=${recipe.motion === '60 fps' ? 60 : 30}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`);
   if (recipe.fade) filters.push('fade=t=in:st=0:d=0.20', `fade=t=out:st=${Math.max(0, request.clip.end - request.clip.start - 0.25).toFixed(3)}:d=0.25`);
   if (recipe.reverse) filters.push('reverse');
@@ -603,7 +605,7 @@ function runFfmpeg(command: string, args: string[], duration: number, signal: Ab
   });
 }
 
-async function runVapourSynth(request: ExportRequest, scriptPath: string, outputPath: string, signal: AbortSignal, onProgress: (percent: number, message: string) => void) {
+async function runVapourSynth(request: ExportRequest, scriptPath: string, outputPath: string, signal: AbortSignal, onProgress: (percent: number, message: string) => void, ffmpegArgs = vapourSynthFfmpegArguments(request, outputPath)) {
   const vspipeCommand = await executable('vspipe');
   const ffmpegCommand = await executable('ffmpeg');
   const vspipe = spawnTool(vspipeCommand, ['-c', 'y4m', '--progress', scriptPath, '-'], signal);
@@ -626,7 +628,7 @@ async function runVapourSynth(request: ExportRequest, scriptPath: string, output
     let launched = false;
     vspipe.stdout.once('data', (firstChunk: Buffer) => {
       launched = true;
-      const ffmpeg = spawnTool(ffmpegCommand, vapourSynthFfmpegArguments(request, outputPath), signal);
+      const ffmpeg = spawnTool(ffmpegCommand, ffmpegArgs, signal);
       ffmpeg.stdin.on('error', (error: NodeJS.ErrnoException) => { if (error.code !== 'EPIPE') errors = `${errors}${error.message}`.slice(-16000); });
       ffmpeg.stderr.on('data', (chunk: Buffer) => collect(chunk, 'FFmpeg is encoding'));
       ffmpeg.stdin.write(firstChunk);
@@ -776,4 +778,26 @@ export async function tunePreview(request: ExportRequest, settings: PreviewSetti
   } finally {
     await rm(work, { recursive: true, force: true });
   }
+}
+
+/** Script for one processed frame at `time` (source seconds): the export recipe, cut to that frame. */
+export function compileStillScript(request: ExportRequest, time: number) {
+  const { clip } = request;
+  // ponytail: a still skips motion interpolation and reverse; they change timing, not how one frame looks.
+  const still: ExportRequest = { ...request, clip: { ...clip, recipe: { ...clip.recipe, motion: 'Original', reverse: false } } };
+  const offset = Math.max(0, Math.min(clip.end, time) - clip.start);
+  return compileVapourSynthScript(still).replace('clip.set_output()', `clip = clip[min(clip.num_frames - 1, int(round(${offset.toFixed(6)} * clip.fps_num / clip.fps_den)))]\nclip.set_output()`);
+}
+
+/** Renders one processed PNG through the real VapourSynth recipe, for the before/after compare. */
+export async function renderStill(request: ExportRequest, time: number, signal: AbortSignal) {
+  const work = path.join(tmpdir(), 'vapormint-stills');
+  await mkdir(work, { recursive: true });
+  const scriptPath = path.join(work, `${request.clip.id}.vpy`);
+  const outputPath = path.join(work, `${request.clip.id}.png`);
+  await writeFile(scriptPath, compileStillScript(request, time), 'utf8');
+  const filters = [...colorPipeline(request.clip.recipe, request.source.sourceAnalysis.colorSpace).filters, ...(request.clip.recipe.deband ? [debandFilter] : [])];
+  const args = ['-hide_banner', '-y', '-f', 'yuv4mpegpipe', '-i', 'pipe:0', ...(filters.length ? ['-vf', filters.join(',')] : []), '-frames:v', '1', outputPath];
+  await runVapourSynth(request, scriptPath, outputPath, signal, () => undefined, args);
+  return outputPath;
 }

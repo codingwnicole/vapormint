@@ -336,6 +336,8 @@ export interface DesktopApi {
   exportClip: (request: ExportRequest) => Promise<SessionClip>;
   readReceipt: (receiptPath: string) => Promise<RenderReceipt | null>;
   tunePreview: (request: ExportRequest, settings: PreviewSettings) => Promise<PixelEvidence>;
+  /** One processed frame at `time` through the real recipe; resolves to a local-media URL. */
+  renderStill: (request: ExportRequest, time: number) => Promise<string>;
   onPreviewTuneProgress: (callback: (prog: { percent: number; message: string }) => void) => () => void;
   cancelTask(): Promise<void>;
   runtimeStatus(): Promise<RuntimeStatus>;
