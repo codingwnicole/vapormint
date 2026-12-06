@@ -193,7 +193,7 @@ export interface StudioPreferences {
   exportPath: string;
   expertMode: boolean;
   theme?: 'dark' | 'light';
-  palette?: 'default' | 'cinema' | 'mint' | 'ocean';
+  palette?: 'default' | 'cinema' | 'ocean';
   onboardingComplete?: boolean;
   activeProjectId?: string;
 }

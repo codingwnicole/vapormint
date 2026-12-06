@@ -98,8 +98,8 @@ async function atomicJson(file: string, value: unknown) {
 async function loadPreferences() {
   try {
     const saved = { ...defaultPreferences(), ...JSON.parse(await readFile(preferencesPath(), 'utf8')) } as StudioPreferences;
-    // Palettes were renamed in 2.3.7; map the old saved names.
-    const renamed = ({ notflix: 'cinema', wholou: 'mint', 'disnee-plus': 'ocean' } as Record<string, StudioPreferences['palette']>)[saved.palette ?? ''];
+    // Palettes were renamed in 2.3.7, and mint became the default look; map the old saved names.
+    const renamed = ({ notflix: 'cinema', wholou: 'default', mint: 'default', 'disnee-plus': 'ocean' } as Record<string, StudioPreferences['palette']>)[saved.palette ?? ''];
     return renamed ? { ...saved, palette: renamed } : saved;
   }
   catch {
