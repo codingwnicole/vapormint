@@ -11,7 +11,7 @@ import { importMacProjects } from './mac-migration';
 import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
-import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, stopMediaProcesses, tunePreview } from './media';
+import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
 import { buildReceipt, byteRange, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type FeedbackReport, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -579,6 +579,15 @@ else void app.whenReady().then(async () => {
     try {
       return await runTask((signal) => tunePreview(safeRequest, settings, signal, (percent, message) => { mainWindow?.webContents.send('previewTuneProgress', { percent, message }); }));
     } catch (e) { console.error('[previewTune] FAILED', e); throw e; }
+  });
+  // Own controller: a still must not cancel self-tune or an export, only the previous still.
+  let stillController: AbortController | null = null;
+  ipcMain.handle('still:render', async (_event, request: ExportRequest, time: number) => {
+    if (!Number.isFinite(time)) throw new Error('Invalid frame time.');
+    stillController?.abort();
+    const controller = new AbortController();
+    stillController = controller;
+    return `${mediaUrl(await renderStill(request, time, controller.signal))}?v=${Date.now()}`;
   });
   ipcMain.handle('task:cancel', () => { exportController?.abort(); taskController?.abort(); });
 

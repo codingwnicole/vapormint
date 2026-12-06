@@ -18,6 +18,7 @@ const api: DesktopApi = {
   exportClip: (request: ExportRequest) => ipcRenderer.invoke('export:start', request),
   readReceipt: (receiptPath: string) => ipcRenderer.invoke('receipt:read', receiptPath),
   tunePreview: (request: ExportRequest, settings: PreviewSettings) => ipcRenderer.invoke('previewTune', request, settings),
+  renderStill: (request: ExportRequest, time: number) => ipcRenderer.invoke('still:render', request, time),
   onPreviewTuneProgress: (callback: (prog: { percent: number; message: string }) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, prog: { percent: number; message: string }) => callback(prog);
     ipcRenderer.on('previewTuneProgress', listener);
