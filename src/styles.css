@@ -495,7 +495,9 @@ input:checked + .toggle-track::after { background: var(--on-accent); transform: 
 
 /* Active project preview (right column) */
 .home-preview { grid-row: 1; grid-column: 2; min-width: 0; display: flex; flex-direction: column; background: var(--panel); }
-.preview-frame { flex: 1; min-height: 240px; position: relative; overflow: hidden; background: var(--panel); }
+.preview-frame { flex: 1; min-height: 240px; aspect-ratio: 16 / 9; position: relative; overflow: hidden; background: var(--panel); }
+/* Out of flow so the row height never follows the video's intrinsic size, which resets on every src swap. */
+.preview-frame > * { position: absolute; inset: 0; }
 .preview-frame img, .preview-frame video { width: 100%; height: 100%; object-fit: cover; }
 .preview-frame img { animation: ken-burns 20s ease-in-out infinite alternate; }
 @keyframes ken-burns { from { transform: scale(1) translate(0, 0); } to { transform: scale(1.08) translate(-1.5%, -1%); } }
