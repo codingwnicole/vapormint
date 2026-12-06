@@ -1,5 +1,13 @@
 # LQ’s Cutting Floor — Changelog
 
+## 2.3.9 — December 6, 2026
+
+### Faster imports
+
+- Videos whose codec already plays (H.264, VP9, AV1) but sit in another container, like .mkv downloads, are rewrapped into MP4 in seconds instead of re-encoded. If rewrapping fails, it falls back to the full playback copy.
+- The VapourSynth index now builds in the background after a video is added, so the video is ready to watch and mark right away. The first export of that video waits for the index if it isn't done yet.
+- The three sample scans, the pixel analysis and the thumbnail run at the same time instead of one after another.
+
 ## 2.3.8 — December 6, 2026
 
 ### Fixed
