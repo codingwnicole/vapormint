@@ -1,5 +1,17 @@
 # LQ’s Cutting Floor — Changelog
 
+## 2.3.8 — December 6, 2026
+
+### Fixed
+
+- Source analysis now samples 32 frames spread across the video. It was reading the opening frame 32 times, so banding, noise and interlace checks only saw the first frame.
+
+### Faster
+
+- Exports cap VapourSynth's frame cache at a quarter of your RAM (1–4 GB) and keep frames at 16-bit unless restoration is on, so low-memory PCs swap less.
+- The home screen no longer waits for the tool check; Settings fills it in a moment later.
+- Watching a source saves its progress every 10 seconds instead of several times a second, and saving no longer rewrites your preferences each time.
+
 ## 2.3.7 — December 6, 2026
 
 ### Fixed

@@ -295,7 +295,7 @@ async function saveSession(session: StudioSession) {
   if (session.version !== 6 || !session.id) throw new Error('This project cannot be saved because its session document is invalid.');
   const preferences = await loadPreferences();
   activeSession = await writeProject(session, preferences);
-  await persistPreferences({ ...preferences, activeProjectId: session.id });
+  if (preferences.activeProjectId !== session.id) await persistPreferences({ ...preferences, activeProjectId: session.id });
   configureWatchers(activeSession);
 }
 
