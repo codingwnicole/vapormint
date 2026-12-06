@@ -999,8 +999,8 @@ function ProcessClips(props: ProcessProps) {
     // so leaving and re-entering this page never overwrites the user's settings.
     if (!props.clip || props.clip.completed || props.clip.preserveImportedRecipe || JSON.stringify(props.clip.recipe) !== JSON.stringify(defaultRecipe())) return;
     if (autoTunedRef.current.has(props.clip.id)) return;
-    autoTunedRef.current.add(props.clip.id);
     if (props.busy || props.tuning) return;
+    autoTunedRef.current.add(props.clip.id);
     void props.onTune();
   }, [props.clip?.id, props.busy, props.tuning, props.onTune]);
   useEffect(() => {
