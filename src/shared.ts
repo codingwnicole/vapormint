@@ -193,6 +193,7 @@ export interface StudioPreferences {
   exportPath: string;
   expertMode: boolean;
   theme?: 'dark' | 'light';
+  palette?: 'default' | 'cinema' | 'ocean';
   onboardingComplete?: boolean;
   activeProjectId?: string;
 }
@@ -289,6 +290,17 @@ export function downloadFailureMessage(stderr: string, browser: DownloadBrowser 
   if (/could not copy chrome cookie database|failed to decrypt|could not find.*cookies|cookie.*database.*locked/i.test(stderr)) return `The ${browser} sign-in could not be read. Close the browser completely and retry, or choose another signed-in browser.`;
   const detail = stderr.split(/\r?\n/).map((line) => line.trim()).reverse().find((line) => /^ERROR:/i.test(line))?.replace(/^ERROR:\s*/i, '');
   return `Download failed. ${detail || 'Check the public link and try again.'}`;
+}
+
+/** Parses an HTTP Range header for a file of `total` bytes. No header → whole file; unsatisfiable → null. */
+export function byteRange(header: string | null | undefined, total: number) {
+  if (!header) return { start: 0, end: total - 1 };
+  const match = header.match(/bytes=(\d*)-(\d*)/);
+  if (!match || (!match[1] && !match[2])) return null;
+  // "bytes=-500" is a suffix range: the last 500 bytes.
+  const start = match[1] ? Number(match[1]) : Math.max(0, total - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+  return start < total && start <= end ? { start, end } : null;
 }
 
 export function assertPublicVideoUrl(value: string) {

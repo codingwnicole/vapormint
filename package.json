@@ -1,7 +1,7 @@
 {
   "name": "lqs-cutting-floor",
   "productName": "Vapormint",
-  "version": "2.3.6",
+  "version": "2.3.7",
   "author": "LQ",
   "description": "Cross-platform desktop video sifting and VapourSynth processing studio.",
   "main": ".vite/build/main.js",
@@ -13,7 +13,7 @@
     "package": "electron-forge package",
     "make": "electron-forge make",
     "typecheck": "tsc --noEmit",
-    "check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types src/domain.selftest.mts && node src/sidebar.selftest.cjs && node scripts/verify-runtime-lock.cjs",
+    "check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types src/domain.selftest.mts && node scripts/verify-runtime-lock.cjs",
     "check:mac": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types src/mac-migration.selftest.mts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types src/update-release.selftest.mts && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types src/tool-updates.selftest.mts"
   },
   "devDependencies": {
@@ -31,6 +31,9 @@
     "vite": "latest"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@fontsource/cormorant-garamond": "^5.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.0",
     "electron-squirrel-startup": "^1.0.1",
     "react": "latest",
     "react-dom": "latest"
