@@ -1,5 +1,26 @@
 # LQ’s Cutting Floor — Changelog
 
+## 2.3.7 — December 6, 2026
+
+### Fixed
+
+- Home screen fits the window: all four actions and the link field are visible, and recent projects wrap instead of being cut off.
+- Importing no longer decodes the whole video to build its index, so long files finish importing much faster. Stopping during indexing now cancels the import.
+- Stop now cancels self-tune.
+- Download progress updates while a public video downloads.
+- Watch folders save into the current project library after the library is moved.
+- A clip opened while another task runs now self-tunes when the task finishes.
+- Tools no longer reports an ffmpeg update that can't be installed.
+- Mac updater restores the app if the final swap fails.
+- Video playback handles every byte range Chromium asks for.
+
+### Changed
+
+- Fonts are bundled, so the app looks the same offline and makes no font requests.
+- Accessibility: stronger contrast on filled buttons, labelled source picker and project name, a visible focus ring on the link field, and larger click targets.
+- Palettes renamed to Cinema red, Mint and Ocean blue. Saved choices carry over.
+- diagnostics.log rotates at 5 MB.
+
 ## 2.3.6 — November 27, 2026
 
 ### Added

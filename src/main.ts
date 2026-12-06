@@ -12,7 +12,7 @@ import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
 import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, stopMediaProcesses, tunePreview } from './media';
-import { buildReceipt, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type FeedbackReport, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
+import { buildReceipt, byteRange, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type FeedbackReport, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -96,7 +96,12 @@ async function atomicJson(file: string, value: unknown) {
 }
 
 async function loadPreferences() {
-  try { return { ...defaultPreferences(), ...JSON.parse(await readFile(preferencesPath(), 'utf8')) } as StudioPreferences; }
+  try {
+    const saved = { ...defaultPreferences(), ...JSON.parse(await readFile(preferencesPath(), 'utf8')) } as StudioPreferences;
+    // Palettes were renamed in 2.3.7; map the old saved names.
+    const renamed = ({ notflix: 'cinema', wholou: 'mint', 'disnee-plus': 'ocean' } as Record<string, StudioPreferences['palette']>)[saved.palette ?? ''];
+    return renamed ? { ...saved, palette: renamed } : saved;
+  }
   catch {
     if (process.platform === 'darwin') {
       const plist = path.join(app.getPath('home'), 'Library', 'Preferences', 'local.lq.cuttingfloor.plist');
@@ -757,15 +762,14 @@ else void app.whenReady().then(async () => {
     if (!filePath.match(/\.(mp4|m4v|mkv|mov|avi|webm|ts|m2ts|mts|mpg|mpeg|wmv|flv|gif|png|jpg|jpeg|webp|bmp|tiff?)$/i)) return new Response('Forbidden', { status: 403 });
     const total = await stat(filePath).then((info) => info.size, () => -1);
     if (total < 0) return new Response('Not found', { status: 404 });
-    const range = req.headers.get('range')?.match(/bytes=(\d*)-(\d*)/);
-    // Suffix ranges ("bytes=-500") ask for the last N bytes; end is clamped to the file size.
-    const start = !range ? 0 : range[1] ? Number(range[1]) : Math.max(0, total - Number(range[2]));
-    const end = range?.[1] && range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
-    if (range && start >= total) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
+    const header = req.headers.get('range');
+    const range = byteRange(header, total);
+    if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
+    const { start, end } = range;
     const mimeTypes: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.gif': 'image/gif', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
     const headers: Record<string, string> = { 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Content-Type': mimeTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream' };
-    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
-    return new Response(Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream, { status: range ? 206 : 200, headers });
+    if (header) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+    return new Response(Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream, { status: header ? 206 : 200, headers });
   });
   createWindow((await loadPreferences()).theme);
   app.on('second-instance', () => { if (mainWindow?.isMinimized()) mainWindow.restore(); mainWindow?.show(); mainWindow?.focus(); });
