@@ -79,6 +79,7 @@ const fixWhy: Record<string, string> = {
 };
 
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
+const pathSeparator = navigator.userAgent.includes('Windows') ? '\\' : '/';
 // Electron only forwards an IPC error's message ("Error invoking remote method …: AbortError: …"), never its name.
 const isAbort = (error: unknown) => /AbortError|operation was aborted/i.test(errorMessage(error));
 type SaveState = 'saving' | 'saved' | 'error';
@@ -764,16 +765,6 @@ export default function App() {
   </div>;
 }
 
-function NavIcon({ name }: { name: ViewName }) {
-  const paths: Record<ViewName, React.ReactNode> = {
-    home: <><path d="M3 11.5 12 4l9 7.5" /><path d="M5.5 10.5V20h13v-9.5" /></>,
-    find: <><circle cx="11" cy="11" r="6.5" /><path d="m16 16 5 5" /></>,
-    process: <><path d="m12 3-9 5 9 5 9-5-9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></>,
-    settings: <><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></>,
-  };
-  return <svg viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>;
-}
-
 function ClipReel({ session }: { session: StudioSession }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1069,7 +1060,6 @@ function ProcessClips(props: ProcessProps) {
   const { clip, source } = props;
   const recipe = clip.recipe;
   const analysis = source.sourceAnalysis;
-  const suggested = suggestedRecipePatch(analysis);
   const recipes = suggestedRecipes(analysis, recipe);
   const guidanceItems = sourceGuidanceItems(analysis);
   const honestNotes = pixelAdvice(analysis);
@@ -1178,7 +1168,7 @@ function ProcessClips(props: ProcessProps) {
       {clip.outputWarnings?.map((warning) => <div className="compatibility-note" key={warning}><b>OUTPUT NOTE</b>{warning}</div>)}
       {slowWarning && <div className="compatibility-note"><b>LONG EXPORT EXPECTED</b>4K with Fine detail BM3D can be substantially slower. Phase and elapsed time below will continue updating.</div>}
       </fieldset>
-      <div className="export-location"><div title={`${props.exportRoot}\\${props.session.name}`}><span>EXPORT LOCATION</span><b>{props.exportRoot}\{props.session.name}</b></div><button title="Choose a destination for this export only. The Settings default will not change." className="ghost" disabled={props.exporting} onClick={props.onChooseExportFolder}>Choose folder</button></div>
+      <div className="export-location"><div title={`${props.exportRoot}${pathSeparator}${props.session.name}`}><span>EXPORT LOCATION</span><b>{props.exportRoot}{pathSeparator}{props.session.name}</b></div><button title="Choose a destination for this export only. The Settings default will not change." className="ghost" disabled={props.exporting} onClick={props.onChooseExportFolder}>Choose folder</button></div>
       {(clipProgress || props.exporting) && <div className={`export-progress ${props.exporting ? 'active' : ''}`} aria-busy={props.exporting} aria-live="polite"><div className="progress-copy"><span>EXPORT PROGRESS</span><b>{clipProgress?.message ?? 'Preparing export'}</b><small>{props.exporting ? `Active · ${elapsed} elapsed` : clipProgress?.percent === 100 ? `Completed in ${elapsed}` : 'Stopped'}</small></div><strong>{Math.round(clipProgress?.percent ?? 0)}%</strong><div className="progress-track" role="progressbar" aria-label="Clip export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clipProgress?.percent ?? 0)}><i style={{ width: `${clipProgress?.percent ?? 0}%` }} /></div></div>}
       <div className="export-row"><div><span className={`status-dot ${props.exporting ? 'working' : ''}`} />{props.status}</div>{props.exporting && <button className="ghost" onClick={props.onCancel}>Stop safely</button>}{clip.completed && clip.receiptPath && <button className="ghost" disabled={receiptLoading} title="Open the render receipt — the auditable record of this export." onClick={() => openReceipt(clip.receiptPath as string)}>{receiptLoading ? 'Loading…' : 'Receipt'}</button>}<button className="primary" disabled={props.exporting || props.tuning} title={props.tuning ? 'Self-tune is still adjusting this recipe.' : undefined} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Self-tuning…' : 'Export clip →'}</button></div>
       </div>

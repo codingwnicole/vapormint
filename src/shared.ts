@@ -46,7 +46,7 @@ export interface ScanEvidence {
 export interface FrameTimingEvidence {
   sampledWindows: number;
   frames: number;
-  kind: 'Constant sample' | 'Variable sample' | 'Unknown';
+  kind: 'Constant sample' | 'Variable sample' | 'Telecine' | 'Unknown';
   confidence: GuidanceConfidence;
   detail: string;
 }
@@ -350,8 +350,6 @@ export interface DesktopApi {
   onUpdateProgress(callback: (info: UpdateInfo) => void): () => void;
   checkToolUpdates(): Promise<ToolVersionInfo[]>;
   updateTool(name: string): Promise<{ ok: boolean; message: string; version?: string }>;
-  submitFeedback(report: FeedbackReport): Promise<{ ok: boolean; message: string }>;
-  openIssue(url: string): Promise<void>;
 }
 
 export const defaultRecipe = (): ClipRecipe => ({
@@ -427,7 +425,7 @@ export function sourceGuidanceItems(analysis: SourceAnalysis): SourceGuidanceIte
   const items: SourceGuidanceItem[] = [{ title: scan?.classification === 'Mixed or uncertain' ? 'Cadence needs review' : `${scan?.classification ?? analysis.scanType} cadence`, confidence: scan?.confidence ?? 'Low', evidence: scanEvidence, recommendation: cadenceRecommendation, check: 'Inspect motion, diagonal edges, and scene changes for combing, judder, or cadence shifts.' }];
   if (scan?.repeatedFields) items.push({ title: 'Possible repeated-field cadence', confidence: 'Low', evidence: `${scan.repeatedFields} repeated fields appeared in sampled windows. This alone does not confirm telecine.`, recommendation: 'Keep inverse telecine off unless a dedicated VFM/VDecimate check and playback both show a stable film cadence.', check: 'Step through motion and cuts; look for a consistent repeated-frame pattern rather than isolated duplicates.' });
   const timing = analysis.frameTiming;
-  items.push({ title: timing?.kind ?? (analysis.variableFrameRate ? 'Possible variable timing' : 'Frame timing not verified'), confidence: timing?.confidence ?? 'Low', evidence: timing?.detail ?? 'This older analysis only compared nominal and average frame-rate tags.', recommendation: timing?.kind === 'Variable sample' ? 'Preserve original timing and verify mark/export sync; motion interpolation is not a VFR repair.' : 'Preserve original motion unless playback shows a problem.', check: 'Check lip sync, cuts, and the exact in/out frames after export.' });
+  items.push({ title: timing?.kind ?? (analysis.variableFrameRate ? 'Possible variable timing' : 'Frame timing not verified'), confidence: timing?.confidence ?? 'Low', evidence: timing?.detail ?? 'This older analysis only compared nominal and average frame-rate tags.', recommendation: timing?.kind === 'Telecine' ? 'A steady 3:2 repeated-frame pattern was measured: Inverse Telecine removes the duplicate frames and the judder they cause.' : timing?.kind === 'Variable sample' ? 'Preserve original timing and verify mark/export sync; motion interpolation is not a VFR repair.' : 'Preserve original motion unless playback shows a problem.', check: 'Check lip sync, cuts, and the exact in/out frames after export.' });
   const colorTags = `Transfer ${analysis.colorTransfer || 'unknown'}; primaries ${analysis.colorPrimaries || 'unknown'}; matrix ${analysis.colorSpace || 'unknown'}; range ${analysis.colorRange || 'unknown'}; chroma ${analysis.chromaLocation || 'unknown'}.`;
   items.push({ title: analysis.hdr === 'Unknown' ? 'Color tags incomplete' : analysis.hdr, confidence: analysis.hdr === 'Unknown' ? 'Low' : 'High', evidence: colorTags, recommendation: analysis.hdr === 'HDR PQ' || analysis.hdr === 'HDR HLG' ? `Use ${analysis.hdr} tone mapping for an SDR master.` : /601|smpte170m/i.test(analysis.colorSpace) ? 'Convert explicit Rec.601 matrix tags to Rec.709 for an HD SDR master.' : analysis.hdr === 'Unknown' ? 'Keep color treatment conservative and verify rather than assuming Rec.709.' : 'Keep SDR color unless the image visibly indicates bad or missing tags.', check: 'Review skin tones, neutral grays, shadows, and highlight roll-off.' });
   if (analysis.decodeIssue) items.push({ title: 'Sample decode warning', confidence: 'High', evidence: analysis.decodeIssue, recommendation: 'Do not treat freeze detection as corruption. Recheck the source or run a full decode-integrity scan before export.', check: 'Visit the reported regions and look for corruption, stalls, or missing frames.' });
@@ -559,7 +557,7 @@ export function suggestedRecipePatch(analysis: SourceAnalysis, recipe?: ClipReci
     sharpenStrength: Math.round(sharpenStrength * 100) / 100,
     deband,
     motion: 'Original',
-    deinterlace: confirmedInterlace ? 'QTGMC 30' : 'Off',
+    deinterlace: confirmedInterlace ? 'QTGMC 30' : analysis.frameTiming?.kind === 'Telecine' && analysis.frameTiming.confidence === 'High' ? 'Inverse Telecine' : 'Off',
     fieldOrder: /tt|tb/i.test(analysis.fieldOrder) ? 'Top first' : /bb|bt/i.test(analysis.fieldOrder) ? 'Bottom first' : 'Auto',
     colorManagement: analysis.hdr === 'HDR PQ' ? 'HDR PQ to SDR' : analysis.hdr === 'HDR HLG' ? 'HDR HLG to SDR' : /601|smpte170m/i.test(analysis.colorSpace) ? 'Convert 601 to 709' : 'Auto',
   };
@@ -663,13 +661,40 @@ export async function runPreviewLoop(
 /** `brain` (suggestedRecipePatch) supplies the strengths, so self-tune decides on/off only. */
 export function previewSettingsToRecipePatch(settings: PreviewSettings, brain: Partial<ClipRecipe> = {}): Partial<ClipRecipe> {
   return {
-    deinterlace: settings.deinterlace ? 'QTGMC 30' : 'Off',
+    // Telecine leaves no combing for the preview to see, so the brain's Inverse Telecine pick survives tuning.
+    deinterlace: settings.deinterlace ? 'QTGMC 30' : brain.deinterlace === 'Inverse Telecine' ? 'Inverse Telecine' : 'Off',
     deband: settings.deband,
     denoise: settings.denoise ? brain.denoise ?? 'Balanced' : 'Off',
     denoiseStrength: settings.denoise ? brain.denoiseStrength ?? 0.8 : 0,
     sharpen: settings.sharpen ? 'Natural' : 'Off',
     sharpenStrength: settings.sharpen ? brain.sharpenStrength ?? 0.45 : 0,
   };
+}
+
+function resolvedColor(recipe: ClipRecipe, transfer: string, matrix: string) {
+  if (recipe.colorManagement !== 'Auto') return recipe.colorManagement;
+  if (/pq|smpte2084/i.test(transfer)) return 'HDR PQ to SDR';
+  if (/hlg|arib-std-b67/i.test(transfer)) return 'HDR HLG to SDR';
+  if (/601|170m/i.test(matrix)) return 'Convert 601 to 709';
+  return 'SDR Rec.709';
+}
+
+// HDR is tagged in the transfer (smpte2084 / arib-std-b67), Rec.601 in the matrix (smpte170m): read both.
+export function colorPipeline(recipe: ClipRecipe, analysis: Pick<SourceAnalysis, 'colorTransfer' | 'colorSpace'>) {
+  const { colorTransfer: transfer, colorSpace: matrix } = analysis;
+  const choice = resolvedColor(recipe, transfer, matrix);
+  const enc709 = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv'] as const;
+  if (choice === 'Preserve') {
+    if (/pq|smpte2084/i.test(transfer)) return { filters: ['setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=limited'], encoding: ['-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-color_range', 'tv'] as const };
+    if (/hlg|arib-std-b67/i.test(transfer)) return { filters: ['setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67:range=limited'], encoding: ['-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', '-color_range', 'tv'] as const };
+    if (/601|170m/i.test(matrix)) return { filters: ['setparams=colorspace=smpte170m:color_primaries=smpte170m:color_trc=bt709:range=limited'], encoding: ['-color_primaries', 'smpte170m', '-color_trc', 'bt709', '-colorspace', 'smpte170m', '-color_range', 'tv'] as const };
+    if (/709/i.test(matrix)) return { filters: ['setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=limited'], encoding: enc709 };
+    return { filters: [] as string[], encoding: enc709 };
+  }
+  if (choice === 'Convert 601 to 709') return { filters: ['zscale=matrixin=smpte170m:transferin=bt709:primariesin=smpte170m:rangein=limited:matrix=bt709:transfer=bt709:primaries=bt709:range=limited:dither=error_diffusion'], encoding: enc709 };
+  if (choice === 'HDR PQ to SDR') return { filters: ['zscale=matrixin=bt2020nc:transferin=smpte2084:primariesin=bt2020:rangein=limited:matrix=gbr:transfer=linear:primaries=bt2020:npl=100', 'format=gbrpf32le', 'tonemap=hable:desat=2', 'zscale=matrix=bt709:transfer=bt709:primaries=bt709:range=limited:dither=error_diffusion'], encoding: enc709 };
+  if (choice === 'HDR HLG to SDR') return { filters: ['zscale=matrixin=bt2020nc:transferin=arib-std-b67:primariesin=bt2020:rangein=limited:matrix=gbr:transfer=linear:primaries=bt2020:npl=100', 'format=gbrpf32le', 'tonemap=hable:desat=2', 'zscale=matrix=bt709:transfer=bt709:primaries=bt709:range=limited:dither=error_diffusion'], encoding: enc709 };
+  return { filters: ['setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=limited'], encoding: enc709 };
 }
 
 export function normalizeClipRange(markIn: number, markOut: number, duration: number, fps: number) {
@@ -895,14 +920,4 @@ export interface UpdateInfo {
   version: string;
   message: string;
   percent: number;
-}
-
-export interface FeedbackReport {
-  kind: 'bug' | 'feature';
-  title: string;
-  details: string;
-  email: string;
-  version: string;
-  platform: string;
-  createdAt: string;
 }

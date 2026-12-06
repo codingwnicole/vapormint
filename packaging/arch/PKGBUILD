@@ -2,7 +2,7 @@
 # Run first: sh scripts/build-linux-runtime.sh && npm ci && npm run package
 # Then here: makepkg -f   →   sudo pacman -U vapormint-bin-*.pkg.tar.zst
 pkgname=vapormint-bin
-pkgver=2.3.6
+pkgver=2.3.9
 pkgrel=1
 pkgdesc='Desktop video sifting and VapourSynth processing studio (bundled runtime)'
 arch=('x86_64')
@@ -13,6 +13,9 @@ provides=('vapormint')
 conflicts=('vapormint')
 # ponytail: bundled python/plugins/ffmpeg are prebuilt; stripping can break them
 options=('!strip' '!debug')
+
+# makepkg rewrites pkgver above from package.json, so the package can't drift from the app version.
+pkgver() { sed -n 's/^  "version": "\(.*\)",$/\1/p' "$startdir/../../package.json"; }
 
 package() {
   local app="$startdir/../../out/Vapormint-linux-x64"

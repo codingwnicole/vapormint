@@ -41,6 +41,8 @@ let lock;
 try { lock = JSON.parse(fs.readFileSync(lockPath, 'utf8')); }
 catch (e) { fail(`could not parse ${lockPath}: ${e.message}`); }
 
+// Only the Windows build machine assembles runtime/win32-x64; elsewhere (Linux/mac dev, CI) there is nothing to verify.
+if (process.platform !== 'win32' && !fs.existsSync(sp)) { console.log(`skipped: ${path.relative(root, rt)} is not assembled on ${process.platform}`); process.exit(0); }
 if (!fs.existsSync(sp)) fail(`site-packages not found at ${sp} — is the runtime assembled?`);
 const dirs = fs.readdirSync(sp).filter(d => d.endsWith('.dist-info'));
 

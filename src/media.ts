@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { selectYtDlpAsset, newerVersion, type YtDlpRelease } from './tool-updates';
-import { assertPublicVideoUrl, downloadCookieArguments, downloadFailureMessage, frameTimingEvidence, outputDimensions, scanEvidenceFromSamples, type ClipRecipe, type DownloadBrowser, type ExportRequest, type FrameTimingEvidence, type GuidanceConfidence, type PixelEvidence, type PreviewSettings, type RuntimeStatus, type SourceAnalysis, type StudioSource, type TaskProgress } from './shared';
+import { assertPublicVideoUrl, colorPipeline, downloadCookieArguments, downloadFailureMessage, frameTimingEvidence, outputDimensions, scanEvidenceFromSamples, type ClipRecipe, type DownloadBrowser, type ExportRequest, type FrameTimingEvidence, type GuidanceConfidence, type PixelEvidence, type PreviewSettings, type RuntimeStatus, type SourceAnalysis, type StudioSource, type TaskProgress } from './shared';
 
 export interface ProcessingResult {
   engine: 'VapourSynth' | 'FFmpeg compatibility';
@@ -433,30 +433,6 @@ async function preIndexSource(sourcePath: string, onProgress: (progress: TaskPro
 
 const py = (value: string) => JSON.stringify(value);
 
-function resolvedColor(recipe: ClipRecipe, sourceColor: string) {
-  if (recipe.colorManagement !== 'Auto') return recipe.colorManagement;
-  if (/pq|smpte2084/i.test(sourceColor)) return 'HDR PQ to SDR';
-  if (/hlg|arib-std-b67/i.test(sourceColor)) return 'HDR HLG to SDR';
-  if (/601|170m/i.test(sourceColor)) return 'Convert 601 to 709';
-  return 'SDR Rec.709';
-}
-
-function colorPipeline(recipe: ClipRecipe, sourceColor: string) {
-  const choice = resolvedColor(recipe, sourceColor);
-  const enc709 = ['-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv'] as const;
-  if (choice === 'Preserve') {
-    if (/pq|smpte2084/i.test(sourceColor)) return { filters: ['setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=smpte2084:range=limited'], encoding: ['-color_primaries', 'bt2020', '-color_trc', 'smpte2084', '-colorspace', 'bt2020nc', '-color_range', 'tv'] as const };
-    if (/hlg|arib-std-b67/i.test(sourceColor)) return { filters: ['setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67:range=limited'], encoding: ['-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc', '-color_range', 'tv'] as const };
-    if (/601|170m/i.test(sourceColor)) return { filters: ['setparams=colorspace=smpte170m:color_primaries=smpte170m:color_trc=bt709:range=limited'], encoding: ['-color_primaries', 'smpte170m', '-color_trc', 'bt709', '-colorspace', 'smpte170m', '-color_range', 'tv'] as const };
-    if (/709/i.test(sourceColor)) return { filters: ['setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=limited'], encoding: enc709 };
-    return { filters: [] as string[], encoding: enc709 };
-  }
-  if (choice === 'Convert 601 to 709') return { filters: ['zscale=matrixin=smpte170m:transferin=bt709:primariesin=smpte170m:rangein=limited:matrix=bt709:transfer=bt709:primaries=bt709:range=limited:dither=error_diffusion'], encoding: enc709 };
-  if (choice === 'HDR PQ to SDR') return { filters: ['zscale=matrixin=bt2020nc:transferin=smpte2084:primariesin=bt2020:rangein=limited:matrix=gbr:transfer=linear:primaries=bt2020:npl=100', 'format=gbrpf32le', 'tonemap=hable:desat=2', 'zscale=matrix=bt709:transfer=bt709:primaries=bt709:range=limited:dither=error_diffusion'], encoding: enc709 };
-  if (choice === 'HDR HLG to SDR') return { filters: ['zscale=matrixin=bt2020nc:transferin=arib-std-b67:primariesin=bt2020:rangein=limited:matrix=gbr:transfer=linear:primaries=bt2020:npl=100', 'format=gbrpf32le', 'tonemap=hable:desat=2', 'zscale=matrix=bt709:transfer=bt709:primaries=bt709:range=limited:dither=error_diffusion'], encoding: enc709 };
-  return { filters: ['setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=limited'], encoding: enc709 };
-}
-
 export function compileVapourSynthScript(request: ExportRequest) {
   const { source, clip } = request;
   const recipe = clip.recipe;
@@ -545,7 +521,7 @@ const debandFilter = 'deband=1thr=0.02:2thr=0.02:3thr=0.02:4thr=0.02:range=16:bl
 
 function vapourSynthFfmpegArguments(request: ExportRequest, outputPath: string) {
   const { clip, source } = request;
-  const color = colorPipeline(clip.recipe, source.sourceAnalysis.colorSpace);
+  const color = colorPipeline(clip.recipe, source.sourceAnalysis);
   const filters = [...color.filters];
   if (clip.recipe.deband) filters.push(debandFilter);
   if (clip.recipe.fade) filters.push('fade=t=in:st=0:d=0.20', `fade=t=out:st=${Math.max(0, clip.end - clip.start - 0.25).toFixed(3)}:d=0.25`);
@@ -558,7 +534,7 @@ function vapourSynthFfmpegArguments(request: ExportRequest, outputPath: string) 
 
 function compatibilityFilters(request: ExportRequest) {
   const { recipe } = request.clip;
-  const { width, height, colorSpace } = request.source.sourceAnalysis;
+  const { width, height } = request.source.sourceAnalysis;
   const filters: string[] = [];
   const cropWidth = Math.max(0.02, 1 - recipe.cropLeft - recipe.cropRight);
   const cropHeight = Math.max(0.02, 1 - recipe.cropTop - recipe.cropBottom);
@@ -577,7 +553,7 @@ function compatibilityFilters(request: ExportRequest) {
   if (recipe.denoise === 'Fine detail' && recipe.denoiseStrength > 0.01) filters.push(`nlmeans=s=${Math.max(1, recipe.denoiseStrength * 2.4).toFixed(2)}:p=5:r=9`);
   if (recipe.sharpen === 'Natural' && recipe.sharpenStrength > 0.01) filters.push(`unsharp=5:5:${recipe.sharpenStrength.toFixed(2)}:5:5:0`);
   if (recipe.sharpen === 'Adaptive' && recipe.sharpenStrength > 0.01) filters.push(`cas=${Math.min(1, recipe.sharpenStrength).toFixed(2)}`);
-  const color = colorPipeline(recipe, colorSpace);
+  const color = colorPipeline(recipe, request.source.sourceAnalysis);
   filters.push(...color.filters);
   if (recipe.deband) filters.push(debandFilter);
   if (recipe.motion !== 'Original') filters.push(`minterpolate=fps=${recipe.motion === '60 fps' ? 60 : 30}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`);
@@ -591,7 +567,7 @@ function compatibilityArguments(request: ExportRequest, outputPath: string) {
   // -noautorotate: rotation is the recipe's job, as in VapourSynth (BestSource ignores rotation metadata).
   const args = ['-hide_banner', '-y', '-noautorotate', '-ss', clip.start.toFixed(6), '-t', (clip.end - clip.start).toFixed(6), '-i', source.sourcePath, '-vf', compatibilityFilters(request).join(',')];
   if (clip.recipe.reverse) args.push('-af', 'areverse');
-  args.push(...codecArguments(clip.recipe), ...colorPipeline(clip.recipe, source.sourceAnalysis.colorSpace).encoding, '-progress', 'pipe:2', outputPath);
+  args.push(...codecArguments(clip.recipe), ...colorPipeline(clip.recipe, source.sourceAnalysis).encoding, '-progress', 'pipe:2', outputPath);
   return args;
 }
 
@@ -818,7 +794,7 @@ export async function renderStill(request: ExportRequest, time: number, signal: 
   const scriptPath = path.join(work, `${request.clip.id}.vpy`);
   const outputPath = path.join(work, `${request.clip.id}.png`);
   await writeFile(scriptPath, compileStillScript(request, time), 'utf8');
-  const filters = [...colorPipeline(request.clip.recipe, request.source.sourceAnalysis.colorSpace).filters, ...(request.clip.recipe.deband ? [debandFilter] : [])];
+  const filters = [...colorPipeline(request.clip.recipe, request.source.sourceAnalysis).filters, ...(request.clip.recipe.deband ? [debandFilter] : [])];
   const args = ['-hide_banner', '-y', '-f', 'yuv4mpegpipe', '-i', 'pipe:0', ...(filters.length ? ['-vf', filters.join(',')] : []), '-frames:v', '1', outputPath];
   await runVapourSynth(request, scriptPath, outputPath, signal, () => undefined, args);
   return outputPath;

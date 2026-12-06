@@ -50,6 +50,7 @@ TC_DUP_EPS = 2.0             # mean-abs-diff below this = a held/duplicate pair
 Y_ANALYSIS_W = 640           # analysis window width (keeps the loops fast)
 Y_ANALYSIS_H = 480           # analysis window height (native rows, never resampled)
 FREEZE_MAD = 1.0             # first-frame mean-abs-diff below this = frozen
+SHORT_SPAN_FRAMES = 200      # spans up to this many frames decode in one pass
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +240,7 @@ def _classify_cadence(dup_frac: float, variety: int, p2: float, p5: float) -> Tu
     if dup_frac >= 0.95:
         return "Constant sample", "High", f"static/frozen content (dup fraction {dup_frac:.2f})"
     if p5 >= 0.85 and dup_frac >= 0.18:
-        return "Variable sample", "High", f"3:2 pull-up (period-5 fit {p5:.2f})"
+        return "Telecine", "High", f"3:2 pulldown (period-5 fit {p5:.2f})"
     if p2 >= 0.85 and dup_frac >= 0.40:
         return "Variable sample", "High", f"2:2 / euro pulse (period-2 fit {p2:.2f})"
     if dup_frac <= 0.05:
@@ -291,7 +292,19 @@ def analyze(ffmpeg: str, path: str, duration_s: float, fps: float,
             return _frames_from(raw, W, H)
         except DecodeError:
             return []
-    if span > 0:
+    # A short span (self-tune previews are ~3 s) decodes once: one pass is ~20x faster than `target`
+    # separate seeks that each decode from the start. The first frames double as the cadence sample.
+    # ponytail: SHORT_SPAN_FRAMES caps the one-pass decode at ~60 MB of luma; longer spans keep the seeks.
+    whole: List[Frame] = []
+    if 0 < span * max(fps, 1.0) <= SHORT_SPAN_FRAMES:
+        try:
+            raw, W, H, _ = _decode_luma(ffmpeg, path, clip_start, span, 0, Y_ANALYSIS_W)
+            whole = _frames_from(raw, W, H)
+        except DecodeError:
+            whole = []
+    if whole:
+        frames = [whole[int(len(whole) * (i + 0.5) / target)] for i in range(min(target, len(whole)))]
+    elif span > 0:
         starts = [clip_start + span * (i + 0.5) / target for i in range(target)]
         with ThreadPoolExecutor(4) as pool:
             frames = [f for got in pool.map(grab, starts) for f in got]
@@ -315,9 +328,7 @@ def analyze(ffmpeg: str, path: str, duration_s: float, fps: float,
     # ---- cadence pass (consecutive frames from clip/file start) ----
     cad = Cadence()
     try:
-        raw, W, H, _ = _decode_luma(ffmpeg, path, clip_start, clip_seconds,
-                                    TC_SAMPLE, Y_ANALYSIS_W)
-        f2 = _frames_from(raw, W, H)
+        f2 = whole[:TC_SAMPLE] if whole else _frames_from(*_decode_luma(ffmpeg, path, clip_start, clip_seconds, TC_SAMPLE, Y_ANALYSIS_W)[:3])
     except DecodeError:
         f2 = []
     if len(f2) >= 2:
