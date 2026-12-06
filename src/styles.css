@@ -734,4 +734,4 @@ body, .app-shell, .titlebar { transition: background .2s ease, color .2s ease; }
   .crop-editor { min-height: 480px; }
 }
 
-.tuned-mark { margin-left: 8px; color: var(--accent); font-style: normal; letter-spacing: .04em; text-transform: none; }
+.tuned-mark { margin-left: 8px; padding: 1px 5px; border: 1px solid var(--accent); border-radius: 2px; color: var(--accent); font: 500 10px/1.4 var(--mono); font-style: normal; letter-spacing: .06em; vertical-align: 1px; }
