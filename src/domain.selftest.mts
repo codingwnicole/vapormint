@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { byteRange, aspectRatio, applyLook, assertPublicVideoUrl, defaultRecipe, downloadFailureMessage, downloadCookieArguments, fitCropToAspect, frameTimingEvidence, joinTouchingClips, moveCrop, normalizeClipRange, orientedSourceDimensions, outputDimensions, pixelAdvice, readyWithRecipe, safeFileName, scanEvidenceFromSamples, sourceGuidanceItems, sourceVerdict, setCropEdge, suggestedRecipePatch, suggestedRecipes, buildReceipt, previewSettingsForEvidence, runPreviewLoop, previewSettingsToRecipePatch } from './shared.ts';
+import { byteRange, colorPipeline, aspectRatio, applyLook, assertPublicVideoUrl, defaultRecipe, downloadFailureMessage, downloadCookieArguments, fitCropToAspect, frameTimingEvidence, joinTouchingClips, moveCrop, normalizeClipRange, orientedSourceDimensions, outputDimensions, pixelAdvice, readyWithRecipe, safeFileName, scanEvidenceFromSamples, sourceGuidanceItems, sourceVerdict, setCropEdge, suggestedRecipePatch, suggestedRecipes, buildReceipt, previewSettingsForEvidence, runPreviewLoop, previewSettingsToRecipePatch } from './shared.ts';
 
 assert.deepEqual(byteRange(undefined, 100), { start: 0, end: 99 });
 assert.deepEqual(byteRange('bytes=10-', 100), { start: 10, end: 99 });
@@ -226,3 +226,15 @@ console.log('receipt self-check passed');
   assert.deepEqual([tuned.denoise, tuned.denoiseStrength, tuned.sharpen, tuned.sharpenStrength], ['Fine detail', 1.3, 'Natural', 0.3]);
 }
 console.log('preview-loop self-check passed');
+{
+  // HDR lives in the transfer tag, not the matrix: Auto must tone-map and Preserve must keep BT.2020 PQ.
+  const pq = { colorTransfer: 'smpte2084', colorSpace: 'bt2020nc' };
+  assert.ok(colorPipeline(defaultRecipe(), pq).filters.some((filter) => filter.startsWith('tonemap')));
+  assert.equal(colorPipeline({ ...defaultRecipe(), colorManagement: 'Preserve' }, pq).encoding[3], 'smpte2084');
+  assert.ok(colorPipeline(defaultRecipe(), { colorTransfer: 'bt709', colorSpace: 'smpte170m' }).filters[0].includes('matrixin=smpte170m'));
+  // A measured 3:2 pulldown picks Inverse Telecine, and self-tune (which sees no combing) keeps it.
+  const telecine = { scanType: 'Progressive', fieldOrder: 'progressive', hdr: 'SDR', colorSpace: 'bt709', frameTiming: { sampledWindows: 1, frames: 30, kind: 'Telecine', confidence: 'High', detail: '' } } as never;
+  assert.equal(suggestedRecipePatch(telecine).deinterlace, 'Inverse Telecine');
+  assert.equal(previewSettingsToRecipePatch({ deinterlace: false, deband: false, denoise: false, sharpen: false }, { deinterlace: 'Inverse Telecine' }).deinterlace, 'Inverse Telecine');
+}
+console.log('color + telecine self-check passed');

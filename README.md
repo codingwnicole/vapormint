@@ -178,7 +178,7 @@ npm run package                     # → out/Vapormint-linux-x64/
 cd packaging/arch && makepkg -f     # → vapormint-bin-<version>-1-x86_64.pkg.tar.zst
 ```
 
-Bump `pkgver` in `packaging/arch/PKGBUILD` to match `package.json` before a release. `npm run make` also produces a generic ZIP in `out/make/zip/linux/x64/`. The `verify-runtime-lock` step of `npm run check` only knows the Windows runtime, so it fails on Linux; the self-tests before it are what matter there.
+`npm run make` also produces a generic ZIP in `out/make/zip/linux/x64/`. The `verify-runtime-lock` step of `npm run check` only knows the Windows runtime, so it skips itself on Linux and macOS.
 
 **macOS:** The DMG and ZIP land in `out/make/`. See [`README_MAC.txt`](README_MAC.txt) for Mac-specific build prerequisites and runtime assembly.
 

@@ -1,18 +1,18 @@
-import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, ipcMain, Menu, protocol, shell } from 'electron';
 import squirrelStartup from 'electron-squirrel-startup';
 import { watch, type FSWatcher, createWriteStream, createReadStream } from 'node:fs';
 import { access, cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { constants, existsSync, renameSync, statSync } from 'node:fs';
+import { existsSync, renameSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { importMacProjects } from './mac-migration';
 import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
 import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
-import { buildReceipt, byteRange, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type FeedbackReport, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
+import { buildReceipt, byteRange, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -213,7 +213,8 @@ async function loadWorkspace() {
   let firstRun = false;
   try { await access(preferencesPath()); } catch { firstRun = true; }
   let preferences = await persistPreferences(await loadPreferences(), firstRun);
-  if (process.platform === 'darwin') {
+  // Fresh installs start clean (2.3.9 notes); only an existing install imports old Cutting Floor projects.
+  if (process.platform === 'darwin' && !firstRun) {
     const home = app.getPath('home');
     const roots = [path.join(home, 'Movies', "LQ's Cutting Floor Library"), path.join(home, 'Movies', 'ClipSift Studio Library'), path.join(home, 'Movies', 'ClipSift Library')];
     try {
@@ -755,23 +756,6 @@ else void app.whenReady().then(async () => {
     }
   });
 
-  // ---- Feedback ----
-  ipcMain.handle('feedback:submit', async (_event, report: FeedbackReport) => {
-    try {
-      const dir = app.getPath('userData');
-      const file = path.join(dir, `feedback-${report.createdAt.replace(/[:.]/g, '-')}.json`);
-      await writeFile(file, JSON.stringify(report, null, 2), 'utf8');
-      return { ok: true, message: 'Feedback saved. Thank you!' };
-    } catch (e) {
-      return { ok: false, message: `Could not save feedback: ${String(e)}` };
-    }
-  });
-  ipcMain.handle('feedback:open', async (_event, url: string) => {
-    const parsed = new URL(url);
-    if (parsed.protocol !== 'https:' || (parsed.hostname !== 'github.com' && !parsed.hostname.endsWith('.github.com')))
-      throw new Error('Only HTTPS GitHub links can be opened.');
-    await shell.openExternal(parsed.href);
-  });
 
   protocol.handle('local-media', async (req) => {
     const filePath = decodeURIComponent(new URL(req.url).pathname).replace(/^\/([A-Z]:)/, '$1');

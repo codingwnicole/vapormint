@@ -72,7 +72,7 @@
       "runVariety": 0,
       "sampledFrames": 30
     },
-    "noise": 9.12,
+    "noise": 9.116,
     "openingIssue": null,
     "qualitySummary": "scan=Progressive, timing=Constant sample, banding=0, noise=9.1",
     "scanEvidence": {
@@ -80,7 +80,7 @@
       "combPixelsMedian": 0,
       "confidence": "Medium",
       "distinctLumaLevelsMedian": 220,
-      "neighborDiffMedian": 9.12,
+      "neighborDiffMedian": 9.116,
       "sampledFrames": 32,
       "sampledSeconds": 2.0
     },
