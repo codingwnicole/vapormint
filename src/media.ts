@@ -241,16 +241,16 @@ export async function probeMedia(sourcePath: string, signal?: AbortSignal): Prom
   const timestampSamples: number[][] = [];
   let failedSamples = 0;
   let frozenSamples = 0;
-  for (const start of starts) {
-    try {
-      const scan = await capture(await executable('ffmpeg'), ['-hide_banner', '-v', 'info', '-ss', String(start), '-t', '3', '-i', sourcePath, '-map', '0:v:0', '-vf', 'idet,freezedetect=n=-50dB:d=1,showinfo', '-an', '-f', 'null', '-'], signal);
-      scanOutputs.push(scan.stderr);
-      if (/freeze_start:/i.test(scan.stderr)) frozenSamples += 1;
-      timestampSamples.push([...scan.stderr.matchAll(/\bpts_time:([\d.-]+)/g)].map((match) => Number(match[1])).filter(Number.isFinite));
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      failedSamples += 1;
-    }
+  // The three sample scans and the pixel-analysis brain are independent: run them together.
+  const ffmpeg = await executable('ffmpeg');
+  const brainRun = runBrain(sourcePath, { duration, fps }, signal);
+  const scans = await Promise.allSettled(starts.map((start) => capture(ffmpeg, ['-hide_banner', '-v', 'info', '-ss', String(start), '-t', '3', '-i', sourcePath, '-map', '0:v:0', '-vf', 'idet,freezedetect=n=-50dB:d=1,showinfo', '-an', '-f', 'null', '-'], signal)));
+  if (signal?.aborted) { await brainRun.catch(() => {}); throw signal.reason ?? new Error('AbortError'); }
+  for (const scan of scans) {
+    if (scan.status === 'rejected') { failedSamples += 1; continue; }
+    scanOutputs.push(scan.value.stderr);
+    if (/freeze_start:/i.test(scan.value.stderr)) frozenSamples += 1;
+    timestampSamples.push([...scan.value.stderr.matchAll(/\bpts_time:([\d.-]+)/g)].map((match) => Number(match[1])).filter(Number.isFinite));
   }
   const scanEvidence = scanEvidenceFromSamples(scanOutputs, scanOutputs.length * 3);
   const frameTiming = frameTimingEvidence(timestampSamples);
@@ -284,7 +284,7 @@ export async function probeMedia(sourcePath: string, signal?: AbortSignal): Prom
   // luma frames — richer than the idet/freezedetect probe above. Strong
   // evidence overrides the metadata-only scan type and upgrades frame timing;
   // any failure degrades gracefully to the idet/ffprobe analysis.
-  const brain = await runBrain(sourcePath, { duration, fps }, signal);
+  const brain = await brainRun;
   const brainTiming = brain.frameTiming as FrameTimingEvidence | undefined;
   const brainConfidence = (brain.scanEvidence as Record<string, unknown> | undefined)?.confidence as GuidanceConfidence | undefined;
   if (brain.scanType === 'Interlaced' && brainConfidence === 'High') {
@@ -311,8 +311,11 @@ export async function probeMedia(sourcePath: string, signal?: AbortSignal): Prom
   return analysis;
 }
 
-function needsPlaybackCopy(sourcePath: string, analysis: SourceAnalysis) {
-  return !['h264', 'vp8', 'vp9', 'av1'].includes(analysis.codec.toLowerCase()) || !['.mp4', '.m4v', '.mov', '.webm'].includes(path.extname(sourcePath).toLowerCase()) || analysis.width > 3840;
+function playbackCopy(sourcePath: string, analysis: SourceAnalysis): 'remux' | 'encode' | undefined {
+  const codec = analysis.codec.toLowerCase();
+  if (!['h264', 'vp8', 'vp9', 'av1'].includes(codec) || analysis.width > 3840) return 'encode';
+  if (['.mp4', '.m4v', '.mov', '.webm'].includes(path.extname(sourcePath).toLowerCase())) return undefined;
+  return codec === 'vp8' ? 'encode' : 'remux'; // VP8 has no MP4 mapping.
 }
 
 export async function prepareSource(sourcePath: string, episodeLabel: string, projectFolder: string, onProgress: (progress: TaskProgress) => void = () => {}, signal?: AbortSignal) {
@@ -324,34 +327,30 @@ export async function prepareSource(sourcePath: string, episodeLabel: string, pr
   const playback = path.join(projectFolder, 'Playback Copies');
   await mkdir(thumbnails, { recursive: true });
   const thumbnailPath = path.join(thumbnails, `${id}.jpg`);
-  let thumbnailUrl: string | undefined;
-  try {
-    await capture(await executable('ffmpeg'), ['-hide_banner', '-v', 'error', '-y', '-ss', Math.min(30, sourceAnalysis.duration / 3).toFixed(3), '-i', sourcePath, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '3', thumbnailPath], signal);
-    thumbnailUrl = pathToFileURL(thumbnailPath).href;
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    /* A missing thumbnail must not block source import. */
-  }
+  const ffmpeg = await executable('ffmpeg');
+  // The thumbnail is one frame: grab it alongside the playback copy instead of before it.
+  const thumbnail = capture(ffmpeg, ['-hide_banner', '-v', 'error', '-y', '-ss', Math.min(30, sourceAnalysis.duration / 3).toFixed(3), '-i', sourcePath, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '3', thumbnailPath], signal)
+    .then(() => pathToFileURL(thumbnailPath).href, (error) => { if (signal?.aborted) throw error; return undefined; /* A missing thumbnail must not block source import. */ });
   let playbackPath: string | undefined;
-  if (needsPlaybackCopy(sourcePath, sourceAnalysis)) {
+  const copy = playbackCopy(sourcePath, sourceAnalysis);
+  if (copy) {
     await mkdir(playback, { recursive: true });
     playbackPath = path.join(playback, `${id}.mp4`);
     onProgress({ percent: 35, message: `Creating playback copy for ${path.basename(sourcePath)}` });
+    // ponytail: a playable codec in the wrong container (e.g. H.264 in .mkv) is rewrapped, not re-encoded; audio is always re-encoded to AAC so any source track fits MP4.
+    const make = (video: string[]) => runFfmpeg(ffmpeg, ['-hide_banner', '-y', '-i', sourcePath, '-map', '0:v:0', '-map', '0:a:0?', ...video, '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-progress', 'pipe:2', playbackPath!], sourceAnalysis.duration, signal ?? new AbortController().signal, (percent, message) => onProgress({ percent: 35 + percent * 0.6, message }), 'Creating playback copy');
+    const encode = ['-vf', 'scale=w=min(1920\\,iw):h=-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p'];
     try {
-      await runFfmpeg(await executable('ffmpeg'), ['-hide_banner', '-y', '-i', sourcePath, '-map', '0:v:0', '-map', '0:a:0?', '-vf', 'scale=w=min(1920\\,iw):h=-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-progress', 'pipe:2', playbackPath], sourceAnalysis.duration, signal ?? new AbortController().signal, (percent, message) => onProgress({ percent: 35 + percent * 0.6, message }), 'Creating playback copy');
+      if (copy === 'remux') await make(['-c:v', 'copy']).catch((error) => { if (signal?.aborted) throw error; return make(encode); });
+      else await make(encode);
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted) { await thumbnail.catch(() => {}); throw error; }
       await rm(playbackPath, { force: true });
       throw new Error(`A playback copy could not be created for ${path.basename(sourcePath)}. The original is safe. Check available disk space and try importing it again. ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-  onProgress({ percent: 95, message: `Indexing ${path.basename(sourcePath)} for fast exports` });
-  try {
-    await preIndexSource(sourcePath, (p) => onProgress({ percent: 95 + p.percent * 0.04, message: p.message }), signal);
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    /* Index will be built on first export instead — not fatal. */
-  }
+  const thumbnailUrl = await thumbnail;
+  queueSourceIndex(sourcePath);
   onProgress({ percent: 100, message: `Ready: ${episodeLabel}` });
   return {
     id, sourcePath, playbackPath, thumbnailPath, fileUrl: pathToFileURL(playbackPath ?? sourcePath).href.replace('file://', 'local-media://local'),
@@ -391,7 +390,23 @@ export async function downloadPublicVideo(value: string, downloadFolder: string,
   });
 }
 
-// ponytail: pre-index at import time so exports start instantly
+// BestSource decodes the whole file once to build its index. That now runs in the
+// background after import, one source at a time, so the source is usable right away.
+// Anything that opens the source in VapourSynth awaits sourceIndexed() first so two
+// processes never index the same file at once.
+const indexing = new Map<string, Promise<void>>();
+let indexQueue: Promise<void> = Promise.resolve();
+function queueSourceIndex(sourcePath: string) {
+  if (indexing.has(sourcePath)) return;
+  const job = indexQueue.then(() => preIndexSource(sourcePath, () => {})).catch(() => { /* Export builds the index instead — not fatal. */ });
+  indexQueue = job;
+  indexing.set(sourcePath, job);
+  void job.then(() => indexing.delete(sourcePath));
+}
+export function sourceIndexed(sourcePath: string) {
+  return indexing.get(sourcePath) ?? Promise.resolve();
+}
+
 async function preIndexSource(sourcePath: string, onProgress: (progress: TaskProgress) => void, signal?: AbortSignal) {
   const vspipeCommand = await executable('vspipe');
   const script = `import vapoursynth as vs\nclip = vs.core.bs.VideoSource(source=${JSON.stringify(sourcePath)}, cachemode=1)\nclip.set_output()`;
@@ -691,6 +706,10 @@ export async function processClip(request: ExportRequest, outputPath: string, si
   let fallbackReason: string | undefined;
   try {
     try {
+      if (indexing.has(request.source.sourcePath)) {
+        onProgress(2, 'Finishing the source index — only the first export of a new video waits for this');
+        await Promise.race([sourceIndexed(request.source.sourcePath), new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))]);
+      }
       onProgress(4, 'Starting VapourSynth pipeline');
       await runVapourSynth(request, scriptPath, partialPath, signal, (percent, message) => onProgress(4 + percent * 0.74, message));
     } catch (error) {
