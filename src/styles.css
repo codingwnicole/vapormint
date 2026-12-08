@@ -44,15 +44,15 @@ button, input, select { line-height: 1.25; }
 .platform-darwin .titlebar { padding: 0 20px 0 80px; }
 .titlebar { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 0; border-bottom: 1px solid var(--line); -webkit-app-region: drag; padding: 0 140px 0 20px; }
 .wordmark { display: flex; align-items: baseline; gap: 0; font: italic 300 20px var(--serif); letter-spacing: .01em; color: var(--ink); -webkit-app-region: no-drag; cursor: default; }
-.nav-links { display: flex; gap: 0; margin-left: 32px; min-width: 0; overflow: hidden; -webkit-app-region: no-drag; }
+.nav-links { display: flex; gap: 0; margin-left: 32px; flex-shrink: 0; -webkit-app-region: no-drag; }
 .nav-links button { padding: 16px 18px; border: 0; background: transparent; color: var(--muted); font: 500 13px var(--sans); cursor: pointer; transition: color .15s; }
 .nav-links button:hover { color: var(--ink); }
 .nav-links button.active { color: var(--ink); border-bottom: 2px solid var(--accent); }
-.project-name { margin-left: auto; font: 500 15px var(--sans); color: var(--ink); letter-spacing: .01em; min-width: 0; max-width: min(28vw, 360px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -webkit-app-region: no-drag; }
+.project-name { margin-left: auto; flex: 1 1 auto; font: 500 15px var(--sans); color: var(--ink); letter-spacing: .01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; -webkit-app-region: no-drag; }
 .project-name i { font-style: italic; }
-.menu-button { -webkit-app-region: no-drag; margin-left: 16px; padding: 6px 14px; border: 0; color: var(--muted); background: transparent; font: 500 11px "Inter Variable", "Inter", sans-serif; letter-spacing: .06em; cursor: pointer; transition: color .15s; }
+.menu-button { -webkit-app-region: no-drag; flex-shrink: 0; margin-left: 16px; padding: 6px 14px; border: 0; color: var(--muted); background: transparent; font: 500 11px "Inter Variable", "Inter", sans-serif; letter-spacing: .06em; white-space: nowrap; cursor: pointer; transition: color .15s; }
 .menu-button:hover { color: var(--ink); }
-.title-theme { display: flex; gap: 0; margin-left: 12px; -webkit-app-region: no-drag; border: 1px solid var(--line); }
+.title-theme { display: flex; flex-shrink: 0; gap: 0; margin-left: 12px; -webkit-app-region: no-drag; border: 1px solid var(--line); }
 .title-theme button { min-height: 26px; padding: 6px 10px; border: 0; background: transparent; color: var(--muted); font: 600 10px "Inter Variable", "Inter", sans-serif; letter-spacing: .06em; cursor: pointer; transition: color .15s, background .15s; }
 .title-theme button.active { color: var(--on-accent); background: var(--accent-fill); }
 
@@ -224,8 +224,8 @@ kbd { border: 1px solid var(--line); color: var(--muted); background: transparen
 .process-list.collapsed { padding: 6px 4px; overflow: hidden; }
 .process-list.collapsed > .process-queue-head { height: 100%; margin: 0; padding: 10px 6px; writing-mode: vertical-rl; justify-content: flex-start; gap: 14px; }
 .process-list.collapsed .process-queue-head small { display: none; }
-.process-header { padding: 0 clamp(18px, 2.5vw, 36px); border-bottom: 1px solid var(--line); background: var(--panel); display: flex; align-items: baseline; gap: 20px; }
-.process-heading { margin: 0; font: 500 clamp(28px, 3.5vw, 44px) var(--sans); line-height: 56px; }
+.process-header { height: 56px; padding: 0 clamp(18px, 2.5vw, 36px); border-bottom: 1px solid var(--line); background: var(--panel); display: flex; align-items: center; gap: 20px; min-width: 0; }
+.process-heading { margin: 0; font: 500 clamp(24px, 3vw, 40px) var(--sans); line-height: 1; white-space: nowrap; }
 .process-clip-label { color: var(--muted); font: 400 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .process-progress-label { margin-left: auto; color: var(--quiet); font: 500 10px "Inter Variable", "Inter", sans-serif; letter-spacing: .08em; white-space: nowrap; }
 .process-header-export { -webkit-app-region: no-drag; padding: 6px 14px; }
@@ -268,7 +268,8 @@ kbd { border: 1px solid var(--line); color: var(--muted); background: transparen
 .preview-timeline input { width: 100%; accent-color: var(--accent); }
 .preview-timeline > div { display: flex; justify-content: space-between; color: var(--muted); font: 400 11px var(--mono); }
 .preview-transport { width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 10px; }
-.preview-transport .primary { padding: 10px 16px; }
+.preview-transport .primary { padding: 10px 16px; display: inline-flex; align-items: center; gap: 8px; line-height: 1; white-space: nowrap; flex: none; }
+.primary kbd { display: inline-block; margin: 0; padding: 2px 6px; line-height: 1.2; vertical-align: middle; }
 .preview-transport span { color: var(--muted); font-size: 12px; }
 .preview-transport kbd { margin-left: 8px; color: var(--ink); background: var(--panel-2); border-color: var(--line-strong); }
 .preview-transport .speed { display: flex; margin-left: auto; }
@@ -429,6 +430,10 @@ details[open] > summary { color: var(--accent); }
 .settings-main { overflow: auto; padding: 28px clamp(20px, 3vw, 40px) 60px; }
 .settings-section-title { font: 800 10px "Inter Variable", "Inter", sans-serif; letter-spacing: .18em; color: var(--accent); text-transform: uppercase; margin: 0 0 20px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.settings-row.stacked { align-items: stretch; flex-direction: column; }
+.watch-folder-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.watch-folder-list li { display: flex; align-items: center; gap: 12px; }
+.watch-folder-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 12px var(--mono); color: var(--ink); }
 .settings-label { font: 500 13px "Inter Variable", "Inter", sans-serif; }
 .settings-desc { color: var(--muted); font-size: 11px; margin-top: 4px; }
 .toggle-switch { position: relative; width: 40px; height: 22px; flex: none; display: inline-flex; }
@@ -697,6 +702,20 @@ body, .app-shell, .titlebar { transition: background .2s ease, color .2s ease; }
   .tip-grid { grid-template-columns: 1fr; }
 }
 
+@media (max-width: 1000px) {
+  .workbench { flex-direction: column; overflow: auto; }
+  .viewer-panel { flex: 1 0 auto; min-height: 320px; }
+  .video-wrap { min-height: 180px; }
+  .clip-queue { flex: 0 0 auto; width: 100%; max-height: 42%; border-left: 0; border-top: 1px solid var(--line); }
+  .clip-queue.collapsed { flex-basis: 52px; max-height: 52px; }
+  .clip-queue.collapsed .queue-head { height: auto; writing-mode: horizontal-tb; flex-direction: row; }
+  .process-page, .process-page.queue-collapsed { grid-template-columns: minmax(0, 1fr); grid-template-rows: 56px auto minmax(0, 1fr); overflow: auto; }
+  .process-page > .process-list { grid-column: 1; grid-row: 2; max-height: 200px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .process-page > .process-list.collapsed { max-height: 52px; }
+  .process-list.collapsed > .process-queue-head { height: auto; writing-mode: horizontal-tb; }
+  .process-page > .recipe-panel { grid-column: 1; grid-row: 3; }
+}
+
 @media (max-width: 1050px) {
   .wordmark { font-size: 17px; }
   .nav-links button { padding: 16px 12px; font-size: 12px; }
@@ -735,3 +754,18 @@ body, .app-shell, .titlebar { transition: background .2s ease, color .2s ease; }
 }
 
 .tuned-mark { margin-left: 8px; padding: 1px 5px; border: 1px solid var(--accent); border-radius: 2px; color: var(--accent); font: 500 10px/1.4 var(--mono); font-style: normal; letter-spacing: .06em; vertical-align: 1px; }
+
+.clip-guide { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin: 10px 0; color: var(--muted); font-size: 12px; }
+.clip-guide > span { flex: 1 1 180px; }
+.clip-guide > button { flex: 0 0 auto; }
+.recipe-inspector > .clip-guide { margin-top: 0; }
+
+/* Home: one main add action; other ways to add sit in a disclosure. */
+.home-actions-main { grid-template-columns: 1fr; }
+.more-ways { margin: 0 0 20px; }
+.more-ways > summary { cursor: pointer; list-style: none; color: var(--muted); font-size: 13px; padding: 6px 0 12px; }
+.more-ways > summary::-webkit-details-marker { display: none; }
+.more-ways > summary::before { content: '+ '; }
+.more-ways[open] > summary::before { content: '\2212  '; }
+.more-ways .home-actions { margin-bottom: 12px; }
+.more-ways .home-link { margin-top: 0; }

@@ -5,7 +5,7 @@ import { tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { selectYtDlpAsset, newerVersion, type YtDlpRelease } from './tool-updates';
 import { assertPublicVideoUrl, colorPipeline, downloadCookieArguments, downloadFailureMessage, frameTimingEvidence, outputDimensions, scanEvidenceFromSamples, type ClipRecipe, type DownloadBrowser, type ExportRequest, type FrameTimingEvidence, type GuidanceConfidence, type PixelEvidence, type PreviewSettings, type RuntimeStatus, type SourceAnalysis, type StudioSource, type TaskProgress } from './shared';
 
@@ -344,8 +344,8 @@ export async function prepareSource(sourcePath: string, episodeLabel: string, pr
       if (copy === 'remux') await make(['-c:v', 'copy']).catch((error) => { if (signal?.aborted) throw error; return make(encode); });
       else await make(encode);
     } catch (error) {
+      await rm(playbackPath, { force: true }).catch(() => {});
       if (signal?.aborted) { await thumbnail.catch(() => {}); throw error; }
-      await rm(playbackPath, { force: true });
       throw new Error(`A playback copy could not be created for ${path.basename(sourcePath)}. The original is safe. Check available disk space and try importing it again. ${error instanceof Error ? error.message : String(error)}`);
     }
   }
@@ -405,6 +405,23 @@ function queueSourceIndex(sourcePath: string) {
 }
 export function sourceIndexed(sourcePath: string) {
   return indexing.get(sourcePath) ?? Promise.resolve();
+}
+
+async function waitForSourceIndex(sourcePath: string, signal: AbortSignal) {
+  if (!indexing.has(sourcePath)) return;
+  let onAbort: (() => void) | undefined;
+  try {
+    await Promise.race([
+      sourceIndexed(sourcePath),
+      new Promise((_, reject) => {
+        if (signal.aborted) return reject(signal.reason);
+        onAbort = () => reject(signal.reason);
+        signal.addEventListener('abort', onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
 }
 
 async function preIndexSource(sourcePath: string, onProgress: (progress: TaskProgress) => void, signal?: AbortSignal) {
@@ -688,7 +705,7 @@ export async function processClip(request: ExportRequest, outputPath: string, si
     try {
       if (indexing.has(request.source.sourcePath)) {
         onProgress(2, 'Finishing the source index — only the first export of a new video waits for this');
-        await Promise.race([sourceIndexed(request.source.sourcePath), new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))]);
+        await waitForSourceIndex(request.source.sourcePath, signal);
       }
       onProgress(4, 'Starting VapourSynth pipeline');
       await runVapourSynth(request, scriptPath, partialPath, signal, (percent, message) => onProgress(4 + percent * 0.74, message));
@@ -788,14 +805,26 @@ export function compileStillScript(request: ExportRequest, time: number) {
 
 /** Renders one processed PNG through the real VapourSynth recipe, for the before/after compare. */
 export async function renderStill(request: ExportRequest, time: number, signal: AbortSignal) {
-  await sourceIndexed(request.source.sourcePath); // a fresh import may still be indexing in the background
+  await waitForSourceIndex(request.source.sourcePath, signal); // a fresh import may still be indexing in the background
   const work = path.join(tmpdir(), 'vapormint-stills');
   await mkdir(work, { recursive: true });
-  const scriptPath = path.join(work, `${request.clip.id}.vpy`);
-  const outputPath = path.join(work, `${request.clip.id}.png`);
-  await writeFile(scriptPath, compileStillScript(request, time), 'utf8');
-  const filters = [...colorPipeline(request.clip.recipe, request.source.sourceAnalysis).filters, ...(request.clip.recipe.deband ? [debandFilter] : [])];
-  const args = ['-hide_banner', '-y', '-f', 'yuv4mpegpipe', '-i', 'pipe:0', ...(filters.length ? ['-vf', filters.join(',')] : []), '-frames:v', '1', outputPath];
-  await runVapourSynth(request, scriptPath, outputPath, signal, () => undefined, args);
-  return outputPath;
+  const token = `${request.clip.id}-${randomUUID()}`;
+  const scriptPath = path.join(work, `${token}.vpy`);
+  const outputPath = path.join(work, `${token}.png`);
+  try {
+    await writeFile(scriptPath, compileStillScript(request, time), 'utf8');
+    const filters = [...colorPipeline(request.clip.recipe, request.source.sourceAnalysis).filters, ...(request.clip.recipe.deband ? [debandFilter] : [])];
+    const args = ['-hide_banner', '-y', '-f', 'yuv4mpegpipe', '-i', 'pipe:0', ...(filters.length ? ['-vf', filters.join(',')] : []), '-frames:v', '1', outputPath];
+    await runVapourSynth(request, scriptPath, outputPath, signal, () => undefined, args);
+    // Clean up older stills for this clip so rapid frame-by-frame comparisons don't accumulate temp PNGs.
+    const prefix = `${request.clip.id}-`;
+    const entries = await readdir(work).catch(() => []);
+    await Promise.all(entries.filter((name) => name.startsWith(prefix) && name.endsWith('.png') && name !== `${token}.png`).map((name) => rm(path.join(work, name), { force: true }).catch(() => {})));
+    return outputPath;
+  } catch (error) {
+    await rm(outputPath, { force: true }).catch(() => {});
+    throw error;
+  } finally {
+    await rm(scriptPath, { force: true }).catch(() => {});
+  }
 }

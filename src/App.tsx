@@ -1,5 +1,5 @@
 import { version as appVersion } from '../package.json';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import appIcon from '../assets/icon.png';
 import {
   aspectPresets,
@@ -55,9 +55,9 @@ const nav: Array<[ViewName, string]> = [
 
 const welcomeSteps = [
   { eyebrow: 'WELCOME', title: 'The moments worth keeping.', symbol: '◇', body: 'Vapormint is a local video processor. Import a file, a folder, or a link. Your originals are never touched — every edit lives in the project.', note: 'All processing runs locally with the bundled VapourSynth toolchain.' },
-  { eyebrow: 'STEP 1 · FIND', title: 'Review, then cut.', symbol: '⌕', body: 'Play the source. Scrub the timeline, step frame by frame, set In and Out points, and add the range to the queue. Self-tune starts on each clip right away.', note: 'Space play · ← → frame · Shift+← → second · I / O mark · Enter queue' },
-  { eyebrow: 'STEP 2 · PROCESS', title: 'Frame it. Self-tune does the rest.', symbol: '▱', body: 'Self-tune works in the background while you clip, so recipes are ready when you get here. Pick a Tumblr size under Composition ratio and it adjusts. It sets deinterlace and deband only when it finds combing or banding, plus the light denoise and sharpen gif makers use on almost every gif.', note: 'Every setting self-tune changed is tagged AUTO, with the reason. Change anything you like, then export.' },
-  { eyebrow: 'STEP 3 · EXPORT', title: 'One click. Watch it render.', symbol: '↗', body: 'Pick the output folder and export. Progress, elapsed time, and the active phase stay visible. Stop removes incomplete work without touching finished files.', note: 'Strict mode never silently swaps a codec. Optional PNG extraction comes from the processed master.' },
+  { eyebrow: 'STEP 1 · FIND', title: 'Find a moment.', symbol: '⌕', body: 'Play the video and find a moment you want to keep. Mark its start and end, then choose Add clip. Choose Review clip when you’re ready to check it.', note: 'Space to play · I to mark start · O to mark end · Enter to add' },
+  { eyebrow: 'STEP 2 · PROCESS', title: 'Check the framing.', symbol: '▱', body: 'Play the clip to check the cut. You can change the frame shape or drag the crop box to adjust what stays in view. Vapormint prepares processing settings while you work.', note: 'Turn on Expert mode for manual processing controls.' },
+  { eyebrow: 'STEP 3 · EXPORT', title: 'Export your clip.', symbol: '↗', body: 'Choose an export format and folder, then select Export clip. If you stop an export, Vapormint keeps finished files and removes incomplete output.', note: 'In Find moments, use Export all clips to export every clip in the list.' },
 ] as const;
 
 const framingKeys = new Set(['cropTop', 'cropBottom', 'cropLeft', 'cropRight', 'aspectPreset', 'customRatioWidth', 'customRatioHeight', 'masterSize', 'masterWidth', 'masterHeight', 'restoration', 'rotation']);
@@ -111,6 +111,9 @@ export default function App() {
   const [progress, setProgress] = useState<ExportProgress>();
   const [taskProgress, setTaskProgress] = useState<TaskProgress>();
   const [runtime, setRuntime] = useState<RuntimeStatus>({ ffmpeg: false, ffprobe: false, vspipe: false, ytDlp: false, vapourSynthPlugins: false });
+  const [toolsChecked, setToolsChecked] = useState(false);
+  // Import and export need these; yt-dlp only matters for public links, so it is left out.
+  const missingTools = toolsChecked ? ([['FFmpeg', runtime.ffmpeg], ['FFprobe', runtime.ffprobe], ['VSPipe', runtime.vspipe], ['VapourSynth plugins', runtime.vapourSynthPlugins]] as Array<[string, boolean]>).filter(([, ok]) => !ok).map(([name]) => name) : [];
   const [projects, setProjects] = useState<ProjectCard[]>([]);
   const [preferences, setPreferences] = useState<StudioPreferences>();
   const [exportRootOverride, setExportRootOverride] = useState<string>();
@@ -153,7 +156,7 @@ export default function App() {
 
   useEffect(() => {
     // Only Settings shows the tool check (it starts every tool + VapourSynth), so it doesn't hold up the first screen.
-    window.cuttingFloor.runtimeStatus().then(setRuntime).catch(() => { /* Settings keeps showing tools as missing. */ });
+    window.cuttingFloor.runtimeStatus().then((status) => { setRuntime(status); setToolsChecked(true); }).catch(() => { /* Settings keeps showing tools as missing. */ });
     window.cuttingFloor.loadWorkspace().then((workspace) => {
       setSession(workspace.session);
       setProjects(workspace.projects);
@@ -220,13 +223,13 @@ export default function App() {
   const queueClip = useCallback(() => {
     if (!session || !activeSource) return;
     if (markIn === undefined || markOut === undefined) {
-      setStatus('Set both Mark In and Mark Out before entering a clip.');
+      setStatus('Mark the start and end before adding the clip.');
       return;
     }
     const clip = createClip(activeSource, markIn, markOut, session.clips.length + 1);
     setSession({ ...session, clips: [...session.clips, clip] });
     setSelectedClipId(clip.id);
-    setStatus(`${clip.name} entered into the queue`);
+    setStatus(`${clip.name} added to the queue`);
     setQueueCollapsed(false);
     setMarkIn(undefined);
     setMarkOut(undefined);
@@ -238,10 +241,10 @@ export default function App() {
       const target = event.target as HTMLElement;
       const isEditing = target.matches('input:not([type="range"]), select, textarea, [contenteditable="true"]');
       if (isEditing) return;
-      if (event.code === 'KeyI') { event.preventDefault(); if (target.matches('button')) target.blur(); setMarkIn(playhead); setStatus(`Mark In set at ${formatTime(playhead)}`); }
-      else if (event.code === 'KeyO') { event.preventDefault(); if (target.matches('button')) target.blur(); setMarkOut(playhead); setStatus(`Mark Out set at ${formatTime(playhead)}`); }
+      if (event.code === 'KeyI') { event.preventDefault(); if (target.matches('button')) target.blur(); setMarkIn(playhead); setStatus(`Clip start set at ${formatTime(playhead)}`); }
+      else if (event.code === 'KeyO') { event.preventDefault(); if (target.matches('button')) target.blur(); setMarkOut(playhead); setStatus(`Clip end set at ${formatTime(playhead)}`); }
       else if (event.code === 'Enter') {
-        if (target.matches('button, summary, a') && !target.closest('.mark-controls')) return;
+        if (target.matches('button, summary, a')) return;
         event.preventDefault();
         queueClip();
       }
@@ -281,6 +284,7 @@ export default function App() {
       if (!sources.length && !watchFolder) return setStatus('Import cancelled');
       setSession((current) => current?.id === session.id ? { ...current, sources: [...current.sources, ...sources], activeSourceId: current.activeSourceId ?? sources[0]?.id, watchFolders: watchFolder ? [...new Set([...current.watchFolders, watchFolder])] : current.watchFolders } : current);
       if (sources.length) setView('find');
+      if (sources.length && missingTools.length) setNotice({ kind: 'error', message: `Some video tools are missing: ${missingTools.join(', ')}. Export won't work until they are installed. Open Settings → About to see what is missing.` });
       setStatus(sources.length ? `${sources.length} source${sources.length === 1 ? '' : 's'} imported` : 'Watch folder enabled');
     } catch (error) {
       if (!(isAbort(error))) reportError(error);
@@ -542,6 +546,7 @@ export default function App() {
   const tuneClip = async (clipId: string, manual: boolean) => {
     const target = sessionRef.current?.clips.find((clip) => clip.id === clipId);
     if (!target || !preferences || !session || busy || tuningClipId) return;
+    const projectId = session.id;
     const source = session.sources.find((item) => item.id === target.sourceId);
     if (!source) { if (manual) setStatus('The source for this clip is unavailable.'); return; }
     tuneAttempted.current.add(clipId);
@@ -559,6 +564,7 @@ export default function App() {
         return window.cuttingFloor.tunePreview({ source, clip: target, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath }, settings);
       };
       const result = await runPreviewLoop(previewSettingsForEvidence(initialEvidence), 5, renderAndAnalyze);
+      if (sessionRef.current?.id !== projectId) return;
       const patch = previewSettingsToRecipePatch(result.settings, brainNow());
       updateRecipe(patch, clipId);
       updateClip(clipId, { selfTuned: patch });
@@ -567,7 +573,7 @@ export default function App() {
       const lastAnalysis = result.rounds.at(-1);
       if (lastAnalysis) {
         const srcId = source.id;
-        setSession((current) => current ? { ...current, sources: current.sources.map((s) => s.id === srcId ? { ...s, sourceAnalysis: { ...s.sourceAnalysis, combPixels: lastAnalysis.evidence.combPixels, distinctLumaLevels: lastAnalysis.evidence.distinctLumaLevels, noise: lastAnalysis.evidence.neighborDiff } } : s) } : current);
+        setSession((current) => current && current.id === projectId ? { ...current, sources: current.sources.map((s) => s.id === srcId ? { ...s, sourceAnalysis: { ...s.sourceAnalysis, combPixels: lastAnalysis.evidence.combPixels, distinctLumaLevels: lastAnalysis.evidence.distinctLumaLevels, noise: lastAnalysis.evidence.neighborDiff } } : s) } : current);
       }
       const fixes = Object.entries({ deinterlace: result.settings.deinterlace, deband: result.settings.deband, denoise: result.settings.denoise, sharpen: result.settings.sharpen }).filter(([, on]) => on).map(([k]) => k);
       setTuneResults((current) => ({ ...current, [clipId]: { converged: result.converged, rounds: result.rounds.length, fixes } }));
@@ -694,30 +700,34 @@ export default function App() {
       <nav className="nav-links" aria-label="Main navigation">{nav.map(([name, label]) => <button key={name} disabled={busy} className={view === name ? 'active' : ''} aria-current={view === name ? 'page' : undefined} onClick={() => setView(name)}>{label}</button>)}</nav>
       <div className="project-name"><i>{session.name}</i></div>
       <div className="title-theme" role="group" aria-label="Theme"><button aria-pressed={preferences.theme !== 'light'} className={preferences.theme !== 'light' ? 'active' : ''} onClick={() => void savePreferences({ ...preferences, theme: 'dark' })}>Dark</button><button aria-pressed={preferences.theme === 'light'} className={preferences.theme === 'light' ? 'active' : ''} onClick={() => void savePreferences({ ...preferences, theme: 'light' })}>Light</button></div>
-      <button className="menu-button" onClick={() => setProjectDialog({ mode: 'create', name: 'Untitled Vapormint' })}>+ Menu</button>
+      <button className="menu-button" onClick={() => setProjectDialog({ mode: 'create', name: 'Untitled Vapormint' })}>New project</button>
     </header>
 
     {updateInfo && !updateDismissed && updateInfo.status !== 'current' && <div className={`update-banner${updateInfo.status === 'error' ? ' update-banner-error' : ''}`} role="status" aria-live="polite"><span className="update-banner-mark" aria-hidden="true">{updateInfo.status === 'error' ? '!' : '✦'}</span><div className="update-banner-copy"><b>{updateInfo.status === 'error' ? 'Update problem' : updateInfo.status === 'available' ? `Version ${updateInfo.version} is available` : updateInfo.status === 'downloading' ? `Updating to ${updateInfo.version}` : `Version ${updateInfo.version} is ready`}</b><small>{updateInfo.status === 'available' ? 'A new release of Vapormint is out.' : updateInfo.message}</small></div>{updateInfo.status === 'error' ? <button className="update-banner-retry" onClick={() => { setUpdateDismissed(false); setUpdateInfo(undefined); void window.cuttingFloor.checkForUpdates(); }}>Retry</button> : updateInfo.status === 'available' ? <button className="update-banner-cta" onClick={() => void window.cuttingFloor.applyUpdate()}>Install update</button> : null}<button className="update-banner-dismiss" aria-label="Dismiss update notice" title="Dismiss until the next launch" onClick={() => setUpdateDismissed(true)}>×</button></div>}
 
 
     <main id="main-content" aria-hidden={modalOpen} inert={modalOpen ? true : undefined}>
-      {view === 'home' && <Home session={session} projects={projects} busy={busy} onNewProject={() => setProjectDialog({ mode: 'create', name: 'Untitled Vapormint' })} onOpenProject={openProject} onRenameProject={(id) => { const project = projects.find((item) => item.id === id); setProjectDialog({ mode: 'rename', id, name: project?.name ?? 'Untitled Vapormint' }); }} onDeleteProject={deleteProject} onImport={() => importVideos('files')} onSeason={() => importVideos('season')} onWatch={() => importVideos('watch')} onDownload={prepareDownload} onOpenSource={(id) => { setSession({ ...session, activeSourceId: id }); setView('find'); }} />}
+      <ScreenBoundary resetKey={view} onHome={() => setView('home')}>
+      {view === 'home' &&<Home session={session} projects={projects} busy={busy} onNewProject={() => setProjectDialog({ mode: 'create', name: 'Untitled Vapormint' })} onOpenProject={openProject} onRenameProject={(id) => { const project = projects.find((item) => item.id === id); setProjectDialog({ mode: 'rename', id, name: project?.name ?? 'Untitled Vapormint' }); }} onDeleteProject={deleteProject} onImport={() => importVideos('files')} onSeason={() => importVideos('season')} onWatch={() => importVideos('watch')} onDownload={prepareDownload} onOpenSource={(id) => { setSession({ ...session, activeSourceId: id }); setView('find'); }} />}
       {view === 'find' && <FindMoments
         session={session} activeSource={activeSource} video={video} playhead={playhead} markIn={markIn} markOut={markOut}
         speed={speed} muted={muted} queueCollapsed={queueCollapsed} queueFilter={queueFilter} status={status} onImport={() => importVideos('files')} onSeek={seek} scrubbing={scrubbing}
-        onTime={(value) => { if (scrubbing.current) return; setPlayhead(value); const progressValue = duration ? value / duration : 0; const moved = Math.abs((activeSource?.progress ?? 0) - progressValue) * duration; /* ponytail: every save rewrites the project file, so record progress per 10 s of playback (or at the end) */ if (moved >= 10 || (moved > 0 && value >= duration)) setSession({ ...session, sources: session.sources.map((source) => source.id === activeSource?.id ? { ...source, progress: progressValue } : source) }); }} onMarkIn={() => { setMarkIn(playhead); setStatus(`Mark In set at ${formatTime(playhead)}`); }} onMarkOut={() => { setMarkOut(playhead); setStatus(`Mark Out set at ${formatTime(playhead)}`); }} onQueue={queueClip}
+        onTime={(value) => { if (scrubbing.current) return; setPlayhead(value); const progressValue = duration ? value / duration : 0; const moved = Math.abs((activeSource?.progress ?? 0) - progressValue) * duration; /* ponytail: every save rewrites the project file, so record progress per 10 s of playback (or at the end) */ if (moved >= 10 || (moved > 0 && value >= duration)) setSession({ ...session, sources: session.sources.map((source) => source.id === activeSource?.id ? { ...source, progress: progressValue } : source) }); }} onMarkIn={() => { setMarkIn(playhead); setStatus(`Clip start set at ${formatTime(playhead)}`); }} onMarkOut={() => { setMarkOut(playhead); setStatus(`Clip end set at ${formatTime(playhead)}`); }} onQueue={queueClip}
         onSpeed={(next) => { setSpeed(next); if (video.current) video.current.playbackRate = next; }}
         onToggleMute={() => setMuted((value) => !value)} onFilter={setQueueFilter} onJoin={joinRanges} onResetCompleted={resetCompleted} onClearUnfinished={clearUnfinished} onMarkUnfinished={markUnfinished} onExportAll={exportAll} exportingCount={batchProgress?.total ?? 0} batchProgress={batchProgress}
         onToggleReviewed={() => setSession({ ...session, sources: session.sources.map((source) => source.id === activeSource?.id ? { ...source, finished: !source.finished } : source) })}
         onReanalyze={() => void reanalyzeActiveSource()}
         emptySourceCount={emptySources.length} busy={busy} onReanalyzeEmpty={() => void reanalyzeSources(emptySources)}
         onToggleQueue={() => setQueueCollapsed((value) => !value)} onSelectSource={(id) => setSession({ ...session, activeSourceId: id })}
+        expertMode={preferences.expertMode} selectedClip={selectedClip}
         onRemove={removeClip} onSelectClip={(id) => { setSelectedClipId(id); setView('process'); }}
       />}
       {view === 'process' && <ProcessClips
+        missingTools={missingTools}
         session={session} source={selectedSource} clip={selectedClip} progress={progress} status={status} onSelect={setSelectedClipId}
         onRecipe={updateRecipe} onExport={exportSelected} onCancel={() => window.cuttingFloor.cancelTask()}
         onMove={moveClip} onRemove={removeClip} expertMode={preferences.expertMode}
+        onToggleExpert={() => void savePreferences({ ...preferences, expertMode: !preferences.expertMode })}
         exportRoot={exportRootOverride ?? session.exportPath ?? preferences.exportPath} exporting={Boolean(exportStartedAt)} exportElapsed={exportElapsed} onChooseExportFolder={chooseExportFolder}
         onApplyRecipeToOtherClips={applyRecipeToOtherClips}
         onResetAll={resetCompleted}
@@ -728,6 +738,7 @@ export default function App() {
         onCrop={(edge, value) => { if (!selectedClip || !selectedSource) return; const oriented = orientedSourceDimensions(selectedSource.sourceAnalysis.width, selectedSource.sourceAnalysis.height, selectedClip.recipe.rotation); updateRecipe(setCropEdge(selectedClip.recipe, edge, value, oriented.width, oriented.height)); }}
       />}
       {view === 'settings' && <Settings session={session} preferences={preferences} runtime={runtime} saveState={saveState} onSession={setSession} onWorkspace={applyWorkspace} onPreferences={savePreferences} onError={reportError} onNotice={(message) => { setUndo(undefined); setNotice({ kind: 'info', message }); }} onShowWelcome={() => { setWelcomeStep(0); setShowWelcome(true); }} />}
+      </ScreenBoundary>
     </main>
     {downloadSetup && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDownloadSetup(undefined); }}>
       <form ref={(node) => { modal.current = node; }} className="download-dialog" role="dialog" aria-modal="true" aria-labelledby="download-dialog-title" onSubmit={(event) => { event.preventDefault(); void downloadVideo(); }}>
@@ -739,7 +750,7 @@ export default function App() {
         <div className="dialog-actions"><button type="button" className="ghost" onClick={() => setDownloadSetup(undefined)}>Cancel</button><button className="primary" disabled={!downloadSetup.name.trim()}>Start download</button></div>
       </form>
     </div>}
-    {projectDialog && <div className="modal-backdrop" role="presentation">
+    {projectDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setProjectDialog(undefined); }}>
       <form ref={(node) => { modal.current = node; }} className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="project-dialog-title" onSubmit={(event) => { event.preventDefault(); void submitProjectDialog(); }}>
         <span className="eyebrow">PROJECT LIBRARY</span><h2 id="project-dialog-title">{projectDialog.mode === 'create' ? 'Create a new project' : 'Rename project'}</h2>
         <label className="field"><span>PROJECT NAME</span><input autoFocus maxLength={100} value={projectDialog.name} onChange={(event) => setProjectDialog({ ...projectDialog, name: event.target.value })} /></label>
@@ -763,6 +774,20 @@ export default function App() {
     {notice && <aside className={`app-notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}><span>{notice.kind === 'error' ? 'Something needs attention' : 'Project updated'}</span><p>{notice.message}</p><div className="notice-actions">{undo && notice.kind === 'info' && <button className="notice-undo" onClick={() => { setSession(undo.session); setSelectedClipId(undo.selectedClipId); setUndo(undefined); setNotice(undefined); setStatus('Last project change undone.'); }}>Undo</button>}<button aria-label="Dismiss message" onClick={() => { setUndo(undefined); setNotice(undefined); }}>×</button></div></aside>}
     <footer className="app-statusbar"><span>Local workspace</span><span className="statusbar-tagline">{session.sources.length} sources · {session.clips.length} clips</span><span className="statusbar-save">{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save error' : 'All changes saved'}</span></footer>
   </div>;
+}
+
+// A render error in one screen must not blank the whole window (it did before: no boundary, so React unmounted everything).
+class ScreenBoundary extends Component<{ children: ReactNode; resetKey: string; onHome(): void }, { error?: Error }> {
+  state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) { return { error }; }
+  componentDidCatch(error: Error) { console.error('[screen] render failed', error); }
+  componentDidUpdate(previous: { resetKey: string }) {
+    if (previous.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: undefined });
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return <section className="empty-page screen-error" role="alert"><div className="empty-symbol" aria-hidden="true">!</div><h1>This screen hit a problem</h1><p>Your projects are saved. Go back to Home and try again. If it keeps happening, copy the diagnostics from Settings.</p><small>{this.state.error.message}</small><button className="primary" onClick={this.props.onHome}>Back to Home</button></section>;
+  }
 }
 
 function ClipReel({ session }: { session: StudioSession }) {
@@ -832,23 +857,28 @@ function Home({ session, projects, busy, onNewProject, onOpenProject, onRenamePr
       <span className="eyebrow">({projectIndex} / WORKSPACE)</span>
       <h1>The cutting floor<span className="accent-dot">.</span></h1>
       <p className="home-desc">Find your moments. Keep them beautifully.</p>
-      <div className="home-actions">
-        <button disabled={busy} onClick={onSeason}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h7l2-2h7v14H2z" /></svg>Add season folder</button>
+      <div className="home-actions home-actions-main">
         <button disabled={busy} onClick={onImport}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m-4-4 4 4 4-4M3 15v2h14v-2" /></svg>Add video files</button>
-        <button disabled={busy} onClick={onWatch}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><circle cx="10" cy="10" r="3" /></svg>Watch folder</button>
+      </div>
+      <details className="more-ways">
+        <summary>More ways to add</summary>
+        <div className="home-actions">
+        <button disabled={busy} onClick={onSeason}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h7l2-2h7v14H2z" /></svg>Add a folder of videos</button>
+        <button disabled={busy} onClick={onWatch}><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" /><circle cx="10" cy="10" r="3" /></svg>Watch a folder</button>
         <button disabled={busy} onClick={onNewProject}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>New project</button>
-      </div>
-      <div className="home-link">
-        <div className="download-row"><svg className="link-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 12l4-4m-2.5-2.5L12 3a3 3 0 0 1 4.2 4.2L13.5 10m-7 0L4 12.8A3 3 0 0 0 8.2 17L10.5 14.5" /></svg><input aria-label="Public video link" placeholder="Paste a public video link" disabled={busy} value={url} onChange={(event) => setUrl(event.target.value)} /><button className="ghost download-go" disabled={busy || !url.trim()} onClick={() => { if (onDownload(url.trim())) setUrl(''); }}>&rarr;</button></div>
-      </div>
+        </div>
+        <div className="home-link">
+          <div className="download-row"><svg className="link-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 12l4-4m-2.5-2.5L12 3a3 3 0 0 1 4.2 4.2L13.5 10m-7 0L4 12.8A3 3 0 0 0 8.2 17L10.5 14.5" /></svg><input aria-label="Public video link" placeholder="Paste a public video link" disabled={busy} value={url} onChange={(event) => setUrl(event.target.value)} /><button className="ghost download-go" disabled={busy || !url.trim()} onClick={() => { if (onDownload(url.trim())) setUrl(''); }}>&rarr;</button></div>
+        </div>
+      </details>
     </div>
     <div className="home-preview">
       <div className="preview-frame"><ClipReel session={session} /></div>
       <div className="preview-info">
         <span className="accent-dot" style={{ fontSize: 10 }}>&bull;</span>
         <div className="preview-name"><h2>{session.name}</h2></div>
-        <span className="preview-stats">{session.sources.length} SOURCE{session.sources.length === 1 ? '' : 'S'} &middot; {session.clips.length} CLIPS</span>
-        <button className="ghost continue-btn" onClick={() => { if (session.sources.length) { onOpenSource(session.sources[0].id); } }}>Continue editing &rarr;</button>
+        <span className="preview-stats">{session.sources.length} VIDEO{session.sources.length === 1 ? '' : 'S'} &middot; {session.clips.length} CLIPS</span>
+        <button className="ghost continue-btn" onClick={() => { const target = session.sources.find((source) => source.id === session.activeSourceId) ?? session.sources[0]; if (target) onOpenSource(target.id); }}>Continue editing &rarr;</button>
       </div>
     </div>
     <div className="home-recent">
@@ -902,30 +932,36 @@ interface FindProps {
   onSelectSource(id: string): void;
   onRemove(id: string): void;
   onSelectClip(id: string): void;
+  selectedClip?: SessionClip;
+  expertMode: boolean;
 }
 
 function FindMoments(props: FindProps) {
   const { session, activeSource, video, playhead, markIn, markOut, speed, muted, queueCollapsed, queueFilter } = props;
   const workspace = useRef<HTMLElement>(null);
   useEffect(() => { workspace.current?.focus(); }, [activeSource?.id]);
-  if (!activeSource) return <EmptyPage title="NO SOURCE ON THE DECK" action="IMPORT VIDEO" onAction={props.onImport} />;
+  if (!activeSource) return <EmptyPage title="Add a video to find moments" action="Add video files" onAction={props.onImport} />;
   const duration = activeSource.sourceAnalysis.duration;
   const frameDuration = 1 / (activeSource.sourceAnalysis.fps || 30);
+  const reviewClip = props.selectedClip?.sourceId === activeSource.id ? props.selectedClip : undefined;
+  const markHelp = markIn === undefined ? 'Find the moment you want to keep, then mark its start.'
+    : markOut === undefined ? 'Mark the end of the moment.'
+    : 'Add the marked range as a clip.';
   return <section ref={workspace} tabIndex={-1} className="find-page">
     <div className="source-strip">
       <h1 className="find-heading">Find moments<span className="accent-dot">.</span></h1>
-      <div className="source-strip-info"><select aria-label="Source" value={activeSource.id} onChange={(event) => props.onSelectSource(event.target.value)}>{session.sources.map((source) => <option key={source.id} value={source.id}>{source.episodeLabel}</option>)}</select><span className="source-meta">{activeSource.sourceAnalysis.width}&times;{activeSource.sourceAnalysis.height} / {activeSource.sourceAnalysis.fps.toFixed(0)} fps{activeSource.sourceAnalysis.hdr !== 'Unknown' ? ` / ${activeSource.sourceAnalysis.hdr}` : ''}</span></div>
-      <details className="analysis-popover"><summary title="Technical source clues and conservative processing recommendations.">Analysis</summary><b>{activeSource.sourceAnalysis.qualitySummary}</b><span>{activeSource.sourceAnalysis.codec} &middot; {activeSource.sourceAnalysis.format} &middot; {activeSource.sourceAnalysis.pixelFormat} &middot; {activeSource.sourceAnalysis.bitDepth}-bit &middot; {activeSource.sourceAnalysis.bitrate ? `${(activeSource.sourceAnalysis.bitrate / 1_000_000).toFixed(1)} Mbps` : 'bitrate unknown'}</span>{sourceGuidanceItems(activeSource.sourceAnalysis).map((item) => <p key={item.title}>{item.confidence} confidence — {item.title}: {item.recommendation} Evidence: {item.evidence} Check: {item.check}</p>)}<InfoTip>Resolution, bitrate, bit depth, HDR, interlacing, variable frame rate, and freezes are technical clues&mdash;not a promise that every frame will look good.</InfoTip><button className="ghost" onClick={props.onReanalyze}>Reanalyze distributed samples</button></details>
-      {props.emptySourceCount > 1 && <button className="ghost" disabled={props.busy} title={props.busy ? 'Wait for the current task to finish.' : 'These sources have no size or duration on record (usually imported from the old Mac app). Analyzes them one after another; Stop keeps the ones already finished.'} onClick={props.onReanalyzeEmpty}>Analyze {props.emptySourceCount} empty sources</button>}
-      <button className="ghost" onClick={props.onToggleReviewed}>{activeSource.finished ? '✓ Reviewed' : 'Mark reviewed'}</button>
-      <button className="ghost" onClick={props.onImport}>+ Add source</button>
+      <div className="source-strip-info"><select aria-label="Video" value={activeSource.id} onChange={(event) => props.onSelectSource(event.target.value)}>{session.sources.map((source) => <option key={source.id} value={source.id}>{source.episodeLabel}</option>)}</select><span className="source-meta">{activeSource.sourceAnalysis.width}&times;{activeSource.sourceAnalysis.height} / {activeSource.sourceAnalysis.fps.toFixed(0)} fps{activeSource.sourceAnalysis.hdr !== 'Unknown' ? ` / ${activeSource.sourceAnalysis.hdr}` : ''}</span></div>
+      <details className="analysis-popover"><summary title="Facts about this video and how it will be processed.">Video details</summary><b>{activeSource.sourceAnalysis.qualitySummary}</b><span>{activeSource.sourceAnalysis.codec} &middot; {activeSource.sourceAnalysis.format} &middot; {activeSource.sourceAnalysis.pixelFormat} &middot; {activeSource.sourceAnalysis.bitDepth}-bit &middot; {activeSource.sourceAnalysis.bitrate ? `${(activeSource.sourceAnalysis.bitrate / 1_000_000).toFixed(1)} Mbps` : 'bitrate unknown'}</span>{sourceGuidanceItems(activeSource.sourceAnalysis).map((item) => <p key={item.title}>{item.confidence} confidence — {item.title}: {item.recommendation} Evidence: {item.evidence} Check: {item.check}</p>)}<InfoTip>Resolution, bitrate, bit depth, HDR, interlacing, variable frame rate, and freezes are technical clues&mdash;not a promise that every frame will look good.</InfoTip><button className="ghost" onClick={props.onReanalyze}>Reanalyze distributed samples</button></details>
+      {props.emptySourceCount > 1 && <button className="ghost" disabled={props.busy} title={props.busy ? 'Wait for the current task to finish.' : 'Some videos are missing their size or length. Reads them one at a time. Stop keeps the ones already done.'} onClick={props.onReanalyzeEmpty}>Read details for {props.emptySourceCount} videos</button>}
+      <button className="ghost" title="Mark this video as done so you can find it later. Nothing is exported." onClick={props.onToggleReviewed}>{activeSource.finished ? '✓ Reviewed' : 'Mark reviewed'}</button>
+      <button className="ghost" title="Add another video to this project." onClick={props.onImport}>+ Add video</button>
     </div>
     <div className="workbench">
       <div className="viewer-panel">
         <div className="video-wrap">{activeSource.missing ? <div className="missing-source">SOURCE MOVED OR DELETED<br /><small>{activeSource.sourcePath}</small></div> : <video ref={video} key={activeSource.id} src={activeSource.fileUrl} muted={muted} playsInline onTimeUpdate={(event) => props.onTime(event.currentTarget.currentTime)} onLoadedMetadata={(event) => { event.currentTarget.playbackRate = speed; }} />}<div className="frame-corners" /></div>
         <div className="timeline">
           <input title="Drag directly to scrub through the source." aria-label="Playhead" type="range" min="0" max={duration || 1} step={1 / (activeSource.sourceAnalysis.fps || 30)} value={playhead} onPointerDown={() => { props.scrubbing.current = true; }} onPointerUp={() => { props.scrubbing.current = false; }} onChange={(event) => props.onSeek(Number(event.target.value))} />
-          <div className="time-row"><b>{formatTime(playhead)}</b><span>IN {markIn === undefined ? '—' : formatTime(markIn)} · OUT {markOut === undefined ? '—' : formatTime(markOut)}</span><b>{formatTime(duration)}</b></div>
+          <div className="time-row"><b>{formatTime(playhead)}</b><span>Start {markIn === undefined ? '—' : formatTime(markIn)} · End {markOut === undefined ? '—' : formatTime(markOut)}</span><b>{formatTime(duration)}</b></div>
         </div>
         <div className="transport">
           <button aria-keyshortcuts="Shift+ArrowLeft" title="Move one second backward. Shift + Left Arrow also works." onClick={() => props.onSeek(playhead - 1)}>−1s</button><button aria-keyshortcuts="ArrowLeft" title="Move exactly one frame backward." onClick={() => props.onSeek(playhead - frameDuration)}>‹ FRAME</button>
@@ -935,23 +971,27 @@ function FindMoments(props: FindProps) {
           <div className="speed">{[1, 2, 3].map((value) => <button title={`${value}× affects preview playback only.`} key={value} className={speed === value ? 'active' : ''} onClick={() => props.onSpeed(value)}>{value}×</button>)}</div>
         </div>
         <div className="mark-controls">
-          <button aria-keyshortcuts="I" onClick={props.onMarkIn}><kbd>I</kbd><span>MARK IN<strong>{markIn === undefined ? 'NOT SET' : formatTime(markIn)}</strong></span></button>
-          <button aria-keyshortcuts="O" onClick={props.onMarkOut}><kbd>O</kbd><span>MARK OUT<strong>{markOut === undefined ? 'NOT SET' : formatTime(markOut)}</strong></span></button>
-          <button aria-keyshortcuts="Enter" className="enter-clip" disabled={markIn === undefined || markOut === undefined} title={markIn === undefined || markOut === undefined ? 'Set both I and O before entering the clip.' : 'Add the marked range to the project queue.'} onClick={props.onQueue}>ENTER CLIP <kbd>ENTER</kbd></button>
+          <button aria-keyshortcuts="I" onClick={props.onMarkIn}><kbd>I</kbd><span>Mark start<strong>{markIn === undefined ? 'NOT SET' : formatTime(markIn)}</strong></span></button>
+          <button aria-keyshortcuts="O" onClick={props.onMarkOut}><kbd>O</kbd><span>Mark end<strong>{markOut === undefined ? 'NOT SET' : formatTime(markOut)}</strong></span></button>
+          <button aria-keyshortcuts="Enter" className="enter-clip" disabled={markIn === undefined || markOut === undefined} title={markIn === undefined || markOut === undefined ? 'Mark the start and end first.' : 'Add the marked range to the project queue.'} onClick={props.onQueue}>Add clip <kbd>ENTER</kbd></button>
         </div>
-        <div className="shortcut-line"><kbd>SPACE</kbd> PLAY / PAUSE <kbd>← →</kbd> FRAME <kbd>SHIFT + ← →</kbd> SECOND <kbd>I</kbd> IN <kbd>O</kbd> OUT <kbd>ENTER</kbd> QUEUE</div>
+        {!props.expertMode && <div className="clip-guide">
+          <span role="status">{markIn === undefined && markOut === undefined && reviewClip ? 'Review your clip or find another moment.' : markHelp}</span>
+          {reviewClip && <button className="ghost" disabled={props.busy} onClick={() => props.onSelectClip(reviewClip.id)}>Review clip</button>}
+        </div>}
+        <div className="shortcut-line"><kbd>SPACE</kbd> PLAY / PAUSE <kbd>← →</kbd> FRAME <kbd>SHIFT + ← →</kbd> SECOND <kbd>I</kbd> START <kbd>O</kbd> END <kbd>ENTER</kbd> ADD CLIP</div>
       </div>
       <aside className={`clip-queue ${queueCollapsed ? 'collapsed' : ''}`}>
-        <button title="Hide the queue to give the player more room." className="queue-head" onClick={props.onToggleQueue} aria-expanded={!queueCollapsed}><span><h2 className="selects-title">The selects<span className="accent-dot">.</span></h2><small>({session.clips.length})</small></span><i>{queueCollapsed ? '‹' : '›'}</i></button>
-        {!queueCollapsed && <><div className="queue-filter-tabs" role="tablist">{(['all', 'ready', 'completed'] as const).map((tab) => <button key={tab} role="tab" aria-selected={queueFilter === tab} onClick={() => props.onFilter(tab)}>{tab === 'all' ? 'All' : tab === 'ready' ? 'Ready' : 'Exported'}</button>)}</div>
-        <div className="queue-body"><div className="queue-tools"><button title="Merge overlapping or frame-adjacent ranges from the same source." onClick={props.onJoin}>Join touching</button><button title="Return every completed clip to Ready without deleting exports from disk." onClick={props.onResetCompleted}>Reset exported</button><button title="Remove all unfinished clips from this project." onClick={props.onClearUnfinished}>Clear ready</button></div>
-        {props.batchProgress && <div className="batch-progress" aria-live="polite"><div className="progress-copy"><span>BATCH EXPORT</span><b>{props.batchProgress.message}</b><small>{props.batchProgress.done} of {props.batchProgress.total} clips</small></div><div className="progress-track" role="progressbar" aria-label="Batch export progress" aria-valuemin={0} aria-valuemax={props.batchProgress.total} aria-valuenow={props.batchProgress.done}><i style={{ width: `${props.batchProgress.total ? Math.round((props.batchProgress.done / props.batchProgress.total) * 100) : 0}%` }} /></div><button className="ghost" onClick={() => void window.cuttingFloor.cancelTask()}>Stop safely</button></div>}
+        <button title="Hide the queue to give the player more room." className="queue-head" onClick={props.onToggleQueue} aria-expanded={!queueCollapsed}><span><h2 className="selects-title">Clips<span className="accent-dot">.</span></h2><small>({session.clips.length})</small></span><i>{queueCollapsed ? '‹' : '›'}</i></button>
+        {!queueCollapsed && <><div className="queue-filter-tabs" role="tablist">{(['all', 'ready', 'completed'] as const).map((tab) => <button key={tab} role="tab" title={tab === 'all' ? 'Show every clip.' : tab === 'ready' ? 'Show clips that still need to be exported.' : 'Show clips already exported.'} aria-selected={queueFilter === tab} onClick={() => props.onFilter(tab)}>{tab === 'all' ? 'All' : tab === 'ready' ? 'To export' : 'Exported'}</button>)}</div>
+        <div className="queue-body"><div className="queue-tools"><button title="Combine clips that overlap or touch in the same video." onClick={props.onJoin}>Merge overlapping</button><button title="Mark every exported clip as not exported. Files on disk are not deleted." onClick={props.onResetCompleted}>Unmark all exported</button><button title="Remove all unfinished clips from this project." onClick={props.onClearUnfinished}>Remove unfinished</button></div>
+        {props.batchProgress && <div className="batch-progress" aria-live="polite"><div className="progress-copy"><span>EXPORTING CLIPS</span><b>{props.batchProgress.message}</b><small>{props.batchProgress.done} of {props.batchProgress.total} clips</small></div><div className="progress-track" role="progressbar" aria-label="Batch export progress" aria-valuemin={0} aria-valuemax={props.batchProgress.total} aria-valuenow={props.batchProgress.done}><i style={{ width: `${props.batchProgress.total ? Math.round((props.batchProgress.done / props.batchProgress.total) * 100) : 0}%` }} /></div><button className="ghost" onClick={() => void window.cuttingFloor.cancelTask()}>Stop safely</button></div>}
         {session.clips.filter((clip) => queueFilter === 'all' || (queueFilter === 'ready' ? !clip.completed : clip.completed)).map((clip, index) => <div className={`queue-item ${clip.completed ? 'complete' : ''}`} key={clip.id}>
           <button className="queue-open" onClick={() => props.onSelectClip(clip.id)}><span>{String(index + 1).padStart(2, '0')}</span><div><b>{clip.name}</b><small>{formatTime(clip.start)} — {formatTime(clip.end)}{clip.selfTuned && !clip.completed ? ' · auto-tuned' : ''}</small></div></button>
           {clip.completed && <button title="Return this clip to Ready without deleting its previous export from disk." className="queue-state" aria-label={`Mark ${clip.name} unfinished`} onClick={() => props.onMarkUnfinished(clip.id)}>↺</button>}
-          <button className="remove" aria-label={`Remove ${clip.name}`} onClick={() => props.onRemove(clip.id)}>×</button>
-        </div>)}{!session.clips.length && <p className="queue-empty">Set I and O points, then press Enter.</p>}
-        <button className="process-queue-btn" disabled={props.exportingCount > 0 || !session.clips.some((clip) => !clip.completed)} onClick={props.onExportAll}>{props.exportingCount ? `Exporting ${props.exportingCount}…` : 'Process queue →'}</button>
+          <button className="remove" title="Remove this clip from the project. The video is not changed." aria-label={`Remove ${clip.name}`} onClick={() => props.onRemove(clip.id)}>×</button>
+        </div>)}{!session.clips.length && <p className="queue-empty">Mark a start and end, then add the clip.</p>}
+        <button className="process-queue-btn" title="Export every clip that is not exported yet, one after another." disabled={props.exportingCount > 0 || !session.clips.some((clip) => !clip.completed)} onClick={props.onExportAll}>{props.exportingCount ? `Exporting ${props.exportingCount}…` : 'Export all clips →'}</button>
         </div></>}
       </aside>
     </div>
@@ -960,6 +1000,7 @@ function FindMoments(props: FindProps) {
 }
 
 interface ProcessProps {
+  missingTools: string[];
   session: StudioSession;
   source?: StudioSource;
   clip?: SessionClip;
@@ -982,6 +1023,7 @@ interface ProcessProps {
   onApplyRecipeToOtherClips(): void;
   onResetAll(): void;
   onFind(): void;
+  onToggleExpert(): void;
   onTune(): void;
   tuning: boolean;
   tuneStatus: string;
@@ -1043,6 +1085,7 @@ function ProcessClips(props: ProcessProps) {
   const initialSeekKey = useRef('');
   useEffect(() => {
     setRecipeIndex(0);
+    setReceipt(null);
   }, [props.clip?.id]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1098,35 +1141,49 @@ function ProcessClips(props: ProcessProps) {
     setPreviewPosition(next);
   };
   const openReceipt = async (path: string) => {
+    const targetClipId = clip.id;
     setReceiptLoading(true);
     try {
-      setReceipt(await window.cuttingFloor.readReceipt(path));
+      const next = await window.cuttingFloor.readReceipt(path);
+      if (clipRef.current?.id === targetClipId) setReceipt(next);
     } catch {
-      setReceipt(null);
+      if (clipRef.current?.id === targetClipId) setReceipt(null);
     } finally {
-      setReceiptLoading(false);
+      if (clipRef.current?.id === targetClipId) setReceiptLoading(false);
     }
   };
   const completedCount = props.session.clips.filter((c) => c.completed).length;
   const totalCount = props.session.clips.length;
   return <section className={`process-page ${queueCollapsed ? 'queue-collapsed' : ''}`}>
-    <div className="process-header"><h1 className="process-heading">Process clips<span className="accent-dot">.</span></h1><span className="process-clip-label">{clip.name}</span><span className="process-progress-label">{completedCount}/{totalCount} exported</span><button className="primary process-header-export" disabled={props.exporting || props.tuning} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Self-tuning…' : 'Export →'}</button></div>
+    <div className="process-header"><h1 className="process-heading">Process clips<span className="accent-dot">.</span></h1><span className="process-clip-label">{clip.name}</span><span className="process-progress-label">{completedCount}/{totalCount} exported</span><button className="primary process-header-export" disabled={props.exporting || props.tuning} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Getting settings ready…' : 'Export clip →'}</button></div>
     <div className="recipe-panel">
-      <div className="recipe-title"><div><span className="eyebrow">{clip.name} · RECIPE</span></div>{props.exporting ? <div className="process-export-strip" aria-live="polite"><div><b>{clipProgress?.message ?? 'Preparing export'}</b><small>{Math.round(clipProgress?.percent ?? 0)}% · {elapsed} elapsed</small><span><i style={{ width: `${clipProgress?.percent ?? 0}%` }} /></span></div><button className="ghost" onClick={props.onCancel}>Stop safely</button></div> : <div className="reorder"><button aria-label="Move clip earlier" onClick={() => props.onMove(clip.id, -1)}>↑</button><button aria-label="Move clip later" onClick={() => props.onMove(clip.id, 1)}>↓</button><button onClick={() => props.onRemove(clip.id)}>Remove</button></div>}</div>
+      <div className="recipe-title"><div><span className="eyebrow">{clip.name}</span></div>{props.exporting ? <div className="process-export-strip" aria-live="polite"><div><b>{clipProgress?.message ?? 'Preparing export'}</b><small>{Math.round(clipProgress?.percent ?? 0)}% · {elapsed} elapsed</small><span><i style={{ width: `${clipProgress?.percent ?? 0}%` }} /></span></div><button className="ghost" onClick={props.onCancel}>Stop safely</button></div> : <div className="reorder"><button aria-label="Move clip earlier" onClick={() => props.onMove(clip.id, -1)}>↑</button><button aria-label="Move clip later" onClick={() => props.onMove(clip.id, 1)}>↓</button><button onClick={() => props.onRemove(clip.id)}>Remove</button></div>}</div>
       <div className="crop-editor">
         <div className="preview-column"><div className="preview-heading"><span className="eyebrow">CLIP PLAYBACK</span><small>{isPreviewPlaying ? 'Playing · loops the marked range' : 'Paused · press Play when ready'}</small></div><div className="crop-preview" title="Drag inside the crop box to move it; drag an edge or corner to resize it." style={{ aspectRatio: `${oriented.width}/${oriented.height}`, maxWidth: `${oriented.width / Math.max(1, oriented.height) * 64}vh` }}>
           <video ref={previewVideo} key={clip.id} style={videoStyle} src={source.fileUrl} poster={source.thumbnailUrl} muted preload="auto" playsInline onPlay={() => setIsPreviewPlaying(true)} onPause={() => setIsPreviewPlaying(false)} onLoadedMetadata={(event) => { event.currentTarget.playbackRate = previewSpeed; }} onCanPlay={(event) => { const key = `${clip.id}:${clip.start}`; if (initialSeekKey.current !== key) { initialSeekKey.current = key; event.currentTarget.pause(); event.currentTarget.currentTime = clip.start; event.currentTarget.playbackRate = previewSpeed; setPreviewPosition(clip.start); setIsPreviewPlaying(false); } }} onTimeUpdate={(event) => { if (scrubbing.current) return; if (event.currentTarget.currentTime >= clip.end) { event.currentTarget.currentTime = clip.start; setPreviewPosition(clip.start); if (!event.currentTarget.paused) void event.currentTarget.play(); } else setPreviewPosition(event.currentTarget.currentTime); }} /><CropMask recipe={recipe} source={source} onChange={props.onRecipe} />{stillShown?.url && <img className="still-compare" src={stillShown.url} alt="Processed frame" style={{ left: `${recipe.cropLeft * 100}%`, top: `${recipe.cropTop * 100}%`, width: `${(1 - recipe.cropLeft - recipe.cropRight) * 100}%`, height: `${(1 - recipe.cropTop - recipe.cropBottom) * 100}%`, clipPath: `inset(0 0 0 ${split}%)` }} />}
         </div><div className="preview-timeline"><input aria-label="Clip playhead" title="Scrub within the marked clip." type="range" min={clip.start} max={clip.end} step={previewFrame} value={previewPosition} onPointerDown={() => { scrubbing.current = true; }} onPointerUp={() => { scrubbing.current = false; }} onChange={(event) => seekPreview(Number(event.target.value))} /><div><span>{formatTime(previewPosition)}</span><span>{formatTime(clip.end)}</span></div></div><div className="preview-transport"><button className="frame-step" aria-label="Move one frame backward" title="Move one frame backward." onClick={() => seekPreview(previewPosition - previewFrame)}>‹</button><button aria-keyshortcuts="Space" className="primary" onClick={togglePreview}>{isPreviewPlaying ? 'Pause clip' : 'Play clip'} <kbd>Space</kbd></button><button className="frame-step" aria-label="Move one frame forward" title="Move one frame forward." onClick={() => seekPreview(previewPosition + previewFrame)}>›</button><span>{formatTime(clip.start)}–{formatTime(clip.end)} · loops inside the marked range</span><div className="speed">{[1, 2, 3].map((value) => <button title={`${value}× changes playback only.`} key={value} className={previewSpeed === value ? 'active' : ''} onClick={() => { setPreviewSpeed(value); if (previewVideo.current) previewVideo.current.playbackRate = value; }}>{value}×</button>)}</div></div>
         <div className="still-row">{stillShown?.url ? <><span>Original</span><input type="range" min="0" max="100" value={split} aria-label="Before and after split" onChange={(event) => setSplit(Number(event.target.value))} /><span>Processed</span><button className="ghost" onClick={() => setStill(undefined)}>Hide</button></> : <><button className="ghost" disabled={isPreviewPlaying || Boolean(stillShown && !stillShown.error) || props.exporting} title="Renders this one frame through the real VapourSynth recipe. The first render on a new source also indexes it." onClick={() => void compareFrame()}>{stillShown && !stillShown.error ? 'Rendering frame…' : 'Compare this frame'}</button><small>{stillShown?.error ?? 'Pause on a frame to see it before and after the recipe.'}</small></>}</div></div>
       </div>
-      <div className="recipe-inspector"><fieldset className="recipe-fields" disabled={props.exporting}>
-        <div className="crop-controls"><div className="section-head"><h2>COMPOSITION CROP</h2><span>{aspectRatio(recipe) ? 'RATIO LOCKED' : 'FREE CROP'} · {dimensions.width}×{dimensions.height} OUTPUT</span></div>
-          <Field label="COMPOSITION RATIO"><select title="The selected ratio remains fixed while crop edges or corners are resized." value={recipe.aspectPreset} onChange={(event) => props.onAspect(event.target.value as ClipRecipe['aspectPreset'])}>{aspectPresets.map((value) => <option key={value}>{value}</option>)}</select></Field>
+      <div className="recipe-inspector">
+        <div className="clip-guide">
+          {!props.expertMode && <span>Check the framing, then choose a format and export.</span>}
+          <button className="ghost" aria-label="Expert mode" aria-pressed={props.expertMode} onClick={props.onToggleExpert}>{props.expertMode ? 'Expert mode on' : 'Expert mode'}</button>
+        </div>
+        <fieldset className="recipe-fields" disabled={props.exporting}>
+        <div className="crop-controls"><div className="section-head"><h2>Framing</h2><span>{aspectRatio(recipe) ? 'RATIO LOCKED' : 'FREE CROP'} · {dimensions.width}×{dimensions.height} OUTPUT</span></div>
+          <Field label="Frame shape"><select title="The selected ratio remains fixed while crop edges or corners are resized." value={recipe.aspectPreset} onChange={(event) => props.onAspect(event.target.value as ClipRecipe['aspectPreset'])}>{aspectPresets.map((value) => <option key={value}>{value}</option>)}</select></Field>
           {recipe.aspectPreset === 'Custom' && <div className="number-pair"><NumberInput label="RATIO WIDTH" value={recipe.customRatioWidth} onChange={(value) => props.onRecipe({ customRatioWidth: value })} /><NumberInput label="RATIO HEIGHT" value={recipe.customRatioHeight} onChange={(value) => props.onRecipe({ customRatioHeight: value })} /><button className="ghost" onClick={() => props.onAspect('Custom')}>APPLY</button></div>}
           <div className="crop-sliders"><CropField label="LEFT" value={recipe.cropLeft} onChange={(value) => props.onCrop('cropLeft', value)} /><CropField label="RIGHT" value={recipe.cropRight} onChange={(value) => props.onCrop('cropRight', value)} /><CropField label="TOP" value={recipe.cropTop} onChange={(value) => props.onCrop('cropTop', value)} /><CropField label="BOTTOM" value={recipe.cropBottom} onChange={(value) => props.onCrop('cropBottom', value)} /></div>
           <button className="text-button" onClick={() => props.onRecipe({ cropLeft: 0, cropRight: 0, cropTop: 0, cropBottom: 0, aspectPreset: 'Free' })}>Reset crop</button>
-          <InfoTip>The crop ratio sets the shape; Master Size sets the exported pixels. VapourSynth prepares 4:4:4, performs crop-aware resize, and keeps 16-bit 4:4:4 through cleanup. A blank custom height is derived without stretching.</InfoTip>
+          {props.expertMode && <InfoTip>The crop ratio sets the shape; Master Size sets the exported pixels. VapourSynth prepares 4:4:4, performs crop-aware resize, and keeps 16-bit 4:4:4 through cleanup. A blank custom height is derived without stretching.</InfoTip>}
         </div>
+      <section className="recipe-section" aria-label="Export settings"><div className="recipe-section-fields">
+          <Field label="Export format"><select title="MP4 (H.264) = compact, great for web/screens. ProRes 422 HQ = Photoshop-editable master. ProRes 4444 = maximum quality, very large files." value={recipe.outputFormat} onChange={(event) => props.onRecipe({ outputFormat: event.target.value as ClipRecipe['outputFormat'] })}>{outputFormats.map((value) => <option key={value} value={value}>{value === 'MP4' ? 'High-quality MP4 · H.264 CRF 12' : value === 'ProRes 422' ? 'Photoshop MOV · ProRes 422 HQ' : 'Photoshop MOV · ProRes 4444'}</option>)}</select></Field>
+          <Field label="Export size"><select title="The actual pixel dimensions of the exported file. “Source” = same as the clip. 4K/2K = upscaled (no detail recovered, just larger canvas)." value={recipe.masterSize} onChange={(event) => props.onRecipe({ masterSize: event.target.value as ClipRecipe['masterSize'] })}>{masterSizes.map((value) => <option key={value}>{value}</option>)}</select></Field>
+          {recipe.masterSize === 'Custom' && <Field label="CUSTOM MASTER"><div className="number-pair"><NumberInput label="WIDTH" value={recipe.masterWidth} onChange={(value) => props.onRecipe({ masterWidth: value })} /><NumberInput label="HEIGHT · OPTIONAL" value={recipe.masterHeight ?? ''} onChange={(value) => props.onRecipe({ masterHeight: value || undefined })} /></div></Field>}
+      </div></section>
+      {!props.expertMode && props.tuning && <p className="clip-guide" role="status">Preparing automatic settings. You can export when this finishes.</p>}
+      {props.expertMode && <>
       {props.tuning && <div className="export-progress active" aria-busy="true" aria-live="polite"><div className="progress-copy"><span>SELF-TUNE PREVIEW · AUTO</span><b>{props.tuneStatus || 'Tuning…'}</b><small>Measuring a short preview each round</small></div></div>}
       <div className="tune-strip" role="group" aria-label="Self-tune preview">
         <div className="tune-strip-copy"><span>SELF-TUNE PREVIEW</span><b>{props.clip?.preserveImportedRecipe || props.clip?.completed ? 'Your saved recipe is kept. Press Re-tune to let self-tune redo it.' : props.tuneResult ? "Done — here's what it set" : props.tuning ? 'Self-tuning this clip now…' : props.tuningClipId ? 'Up next — finishing another clip first' : 'Runs automatically in the background'}</b><small>Every new clip is tuned in the background while you keep clipping. Picking a size adjusts it automatically.</small></div>
@@ -1150,11 +1207,6 @@ function ProcessClips(props: ProcessProps) {
           <Field label="SHARPEN METHOD" tuned={tuned('sharpen')}><select title="“Off” = no sharpening. “Natural lines” is a gentle unsharp mask. “Adaptive crisp” is stronger and better on edges but can halos on difficult footage." value={recipe.sharpen} onChange={(event) => manual({ sharpen: event.target.value as ClipRecipe['sharpen'] })}>{['Off', 'Natural', 'Adaptive'].map((value) => <option key={value} value={value}>{value === 'Natural' ? 'Natural lines' : value === 'Adaptive' ? 'Adaptive crisp' : value}</option>)}</select></Field>
           <Field label={`SHARPEN STRENGTH · ${recipe.sharpenStrength.toFixed(2)}`}><input title="Self-tune picks 0.45 for 540-wide gifs and about 0.3 for 268 and 177, lower with Debilinear, and follows size changes until you move this. 0.7–1.0 is visibly crisp and may halo." type="range" min="0" max="1" step="0.05" value={recipe.sharpenStrength} onChange={(event) => manual({ sharpenStrength: Number(event.target.value) })} /></Field>
         </div></details>
-        <details className="recipe-section" open><summary className="recipe-section-head"><div><span>OUTPUT</span><h3>Master file</h3></div><p>Choose the delivered format and actual exported pixel size.</p></summary><div className="recipe-section-fields">
-          <Field label="OUTPUT FORMAT"><select title="MP4 (H.264) = compact, great for web/screens. ProRes 422 HQ = Photoshop-editable master. ProRes 4444 = maximum quality, very large files." value={recipe.outputFormat} onChange={(event) => props.onRecipe({ outputFormat: event.target.value as ClipRecipe['outputFormat'] })}>{outputFormats.map((value) => <option key={value} value={value}>{value === 'MP4' ? 'High-quality MP4 · H.264 CRF 12' : value === 'ProRes 422' ? 'Photoshop MOV · ProRes 422 HQ' : 'Photoshop MOV · ProRes 4444'}</option>)}</select></Field>
-          <Field label="MASTER SIZE"><select title="The actual pixel dimensions of the exported file. “Source” = same as the clip. 4K/2K = upscaled (no detail recovered, just larger canvas)." value={recipe.masterSize} onChange={(event) => props.onRecipe({ masterSize: event.target.value as ClipRecipe['masterSize'] })}>{masterSizes.map((value) => <option key={value}>{value}</option>)}</select></Field>
-          {recipe.masterSize === 'Custom' && <Field label="CUSTOM MASTER"><div className="number-pair"><NumberInput label="WIDTH" value={recipe.masterWidth} onChange={(value) => props.onRecipe({ masterWidth: value })} /><NumberInput label="HEIGHT · OPTIONAL" value={recipe.masterHeight ?? ''} onChange={(value) => props.onRecipe({ masterHeight: value || undefined })} /></div></Field>}
-        </div></details>
         <details className="recipe-section" open><summary className="recipe-section-head"><div><span>FINISHING</span><h3>Color and extras</h3></div><p>Optional finishing operations and inspectable pipeline output.</p></summary><div className="recipe-section-fields two-column">
           {props.expertMode && <Field label="COLOR MANAGEMENT"><select title="“Auto” handles HDR-to-SDR and Rec.601-to-709 automatically. “Preserve” keeps the source color space as-is. Only change if the output looks wrong." value={recipe.colorManagement} onChange={(event) => props.onRecipe({ colorManagement: event.target.value as ClipRecipe['colorManagement'] })}>{['Auto', 'SDR Rec.709', 'Convert 601 to 709', 'HDR PQ to SDR', 'HDR HLG to SDR', 'Preserve'].map((value) => <option key={value}>{value}</option>)}</select></Field>}
           {props.expertMode && <Field label="ENGINE POLICY"><select title="Strict = only VapourSynth (full quality). Allow FFmpeg = falls back if VapourSynth fails (slightly different output)." value={recipe.fallbackMode} onChange={(event) => props.onRecipe({ fallbackMode: event.target.value as ClipRecipe['fallbackMode'] })}><option>Strict VapourSynth</option><option>Allow FFmpeg fallback</option></select></Field>}
@@ -1164,16 +1216,18 @@ function ProcessClips(props: ProcessProps) {
       </div>
       <div className="pipeline-card"><span>VAPOURSYNTH PRIMARY PIPELINE</span><code>BestSource → cadence → trim → crop → restore → BM3D → CAS → MVTools → output</code></div>
       <details className="recipe-guidance"><summary>Engine and output details</summary><div className="tip-grid"><InfoTip><b>ENGINE + COLOR</b> Strict mode stops on VapourSynth failure; Compatibility creates a clearly labeled substitute. Auto maps HDR PQ/HLG and SD Rec.601 to SDR Rec.709, with a conservative Rec.709 fallback for untagged video.</InfoTip><InfoTip><b>OUTPUTS</b> ProRes 422 HQ is the practical Photoshop master, 4444 keeps maximum chroma at much larger size, and MP4 is compact 4:2:0. PNGs come from the processed export; saved .vpy files record the actual recipe.</InfoTip></div></details>
+      </>}
       {clip.processingEngine === 'FFmpeg compatibility' && <div className="compatibility-note"><b>COMPATIBILITY EXPORT</b>{clip.fallbackReason}</div>}
       {clip.outputWarnings?.map((warning) => <div className="compatibility-note" key={warning}><b>OUTPUT NOTE</b>{warning}</div>)}
       {slowWarning && <div className="compatibility-note"><b>LONG EXPORT EXPECTED</b>4K with Fine detail BM3D can be substantially slower. Phase and elapsed time below will continue updating.</div>}
       </fieldset>
-      <div className="export-location"><div title={`${props.exportRoot}${pathSeparator}${props.session.name}`}><span>EXPORT LOCATION</span><b>{props.exportRoot}{pathSeparator}{props.session.name}</b></div><button title="Choose a destination for this export only. The Settings default will not change." className="ghost" disabled={props.exporting} onClick={props.onChooseExportFolder}>Choose folder</button></div>
+      <div className="export-location"><div title={`${props.exportRoot}${pathSeparator}${props.session.name}`}><span>SAVE TO</span><b>{props.exportRoot}{pathSeparator}{props.session.name}</b></div><button title="Choose a destination for this export only. The Settings default will not change." className="ghost" disabled={props.exporting} onClick={props.onChooseExportFolder}>Choose folder</button></div>
       {(clipProgress || props.exporting) && <div className={`export-progress ${props.exporting ? 'active' : ''}`} aria-busy={props.exporting} aria-live="polite"><div className="progress-copy"><span>EXPORT PROGRESS</span><b>{clipProgress?.message ?? 'Preparing export'}</b><small>{props.exporting ? `Active · ${elapsed} elapsed` : clipProgress?.percent === 100 ? `Completed in ${elapsed}` : 'Stopped'}</small></div><strong>{Math.round(clipProgress?.percent ?? 0)}%</strong><div className="progress-track" role="progressbar" aria-label="Clip export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clipProgress?.percent ?? 0)}><i style={{ width: `${clipProgress?.percent ?? 0}%` }} /></div></div>}
-      <div className="export-row"><div><span className={`status-dot ${props.exporting ? 'working' : ''}`} />{props.status}</div>{props.exporting && <button className="ghost" onClick={props.onCancel}>Stop safely</button>}{clip.completed && clip.receiptPath && <button className="ghost" disabled={receiptLoading} title="Open the render receipt — the auditable record of this export." onClick={() => openReceipt(clip.receiptPath as string)}>{receiptLoading ? 'Loading…' : 'Receipt'}</button>}<button className="primary" disabled={props.exporting || props.tuning} title={props.tuning ? 'Self-tune is still adjusting this recipe.' : undefined} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Self-tuning…' : 'Export clip →'}</button></div>
+      {props.missingTools.length > 0 && <p className="clip-guide" role="alert">Export needs these tools, and they are missing: {props.missingTools.join(', ')}. Open Settings → About to see what is missing.</p>}
+      <div className="export-row"><div><span className={`status-dot ${props.exporting ? 'working' : ''}`} />{props.status}</div>{props.exporting && <button className="ghost" onClick={props.onCancel}>Stop safely</button>}{clip.completed && clip.receiptPath && <button className="ghost" disabled={receiptLoading} title="Open the details for this export: settings, video info, and file locations." onClick={() => openReceipt(clip.receiptPath as string)}>{receiptLoading ? 'Loading…' : 'Export details'}</button>}<button className="primary" disabled={props.exporting || props.tuning} title={props.tuning ? 'Self-tune is still adjusting this recipe.' : undefined} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Getting settings ready…' : 'Export clip →'}</button></div>
       </div>
     </div>
-    <aside className={`process-list ${queueCollapsed ? 'collapsed' : ''}`}><button className="process-queue-head" title={queueCollapsed ? 'Show project clips' : 'Hide project clips'} onClick={() => setQueueCollapsed((value) => !value)}><span><b>Project clips</b><small>{props.session.clips.length} clips · {completedCount} exported</small></span><i>{queueCollapsed ? '›' : '‹'}</i></button>{!queueCollapsed && <><div className="process-filter-tabs" role="tablist">{(['all', 'ready', 'exported'] as const).map((tab) => <button key={tab} role="tab" aria-selected={processFilter === tab} onClick={() => setProcessFilter(tab)}>{tab === 'all' ? `All (${totalCount})` : tab === 'ready' ? `Ready (${totalCount - completedCount})` : `Exported (${completedCount})`}</button>)}</div>
+    <aside className={`process-list ${queueCollapsed ? 'collapsed' : ''}`}><button className="process-queue-head" title={queueCollapsed ? 'Show project clips' : 'Hide project clips'} onClick={() => setQueueCollapsed((value) => !value)}><span><b>Project clips</b><small>{props.session.clips.length} clips · {completedCount} exported</small></span><i>{queueCollapsed ? '›' : '‹'}</i></button>{!queueCollapsed && <><div className="process-filter-tabs" role="tablist">{(['all', 'ready', 'exported'] as const).map((tab) => <button key={tab} role="tab" aria-selected={processFilter === tab} onClick={() => setProcessFilter(tab)}>{tab === 'all' ? `All (${totalCount})` : tab === 'ready' ? `To export (${totalCount - completedCount})` : `Exported (${completedCount})`}</button>)}</div>
       <div className="process-clip-list">{props.session.clips.filter((item) => processFilter === 'all' || (processFilter === 'ready' ? !item.completed : item.completed)).map((item, index) => { const src = props.session.sources.find((s) => s.id === item.sourceId); return <button disabled={props.exporting} key={item.id} className={`process-clip-item ${item.id === clip.id ? 'active' : ''} ${item.completed ? 'complete' : ''}`} onClick={() => props.onSelect(item.id)}>{item.thumbnailUrl ? <img src={item.thumbnailUrl} alt="" /> : src?.thumbnailUrl ? <img src={src.thumbnailUrl} alt="" /> : <span className="clip-thumb-empty">▶</span>}<div><b>{item.name}</b><small>{formatTime(item.start)} — {formatTime(item.end)}</small><small className="clip-status">{item.completed ? '✓ EXPORTED' : item.id === props.tuningClipId ? 'SELF-TUNING…' : item.selfTuned ? 'AUTO-TUNED' : 'READY'}</small></div></button>; })}</div>
       {completedCount > 0 && <button className="process-reset-all ghost" title="Return every exported clip to Ready without deleting exports from disk." disabled={props.exporting} onClick={props.onResetAll}>Reset all to ready</button>}
       </>}</aside>
@@ -1204,6 +1258,13 @@ function Settings({ session, preferences, runtime, saveState, onSession, onWorks
     ['VapourSynth plugins', runtime.vapourSynthPlugins, runtime.versions?.vapourSynth ? `core ${runtime.versions.vapourSynth}` : undefined],
   ];
   const [settingsTab, setSettingsTab] = useState<'general' | 'appearance' | 'folders' | 'about'>('general');
+  const [legal, setLegal] = useState<'privacy' | 'terms' | 'licenses' | undefined>();
+  useEffect(() => {
+    if (!legal) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setLegal(undefined); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [legal]);
   const [toolUpdates, setToolUpdates] = useState<ToolVersionInfo[] | null>(null);
   const [toolChecking, setToolChecking] = useState(false);
   const [toolUpdating, setToolUpdating] = useState<string | null>(null);
@@ -1224,6 +1285,11 @@ function Settings({ session, preferences, runtime, saveState, onSession, onWorks
     finally { setToolUpdating(null); }
   };
   const previewSource = session.sources.find((s) => s.thumbnailUrl);
+  const legalCopy = {
+    privacy: ['Privacy', 'Vapormint processes everything locally. Video, project files, and browser cookies read for a download stay on this machine. Vapormint does not upload your footage.'],
+    terms: ['Terms', 'Vapormint is provided as-is for personal use. No warranty is expressed or implied.'],
+    licenses: ['Licenses', 'Vapormint uses FFmpeg (LGPL), VapourSynth (LGPL), yt-dlp (Unlicense), Electron (MIT), and React (MIT).'],
+  } as const;
   return <section className="page settings-page">
     <header className="settings-head"><div><span className="eyebrow">(04 / SETTINGS)</span><h1>Your workspace<span className="accent-dot">.</span><span className="accent-star">*</span></h1></div></header>
     <div className="settings-layout">
@@ -1232,12 +1298,12 @@ function Settings({ session, preferences, runtime, saveState, onSession, onWorks
         {settingsTab === 'appearance' && <><h2 className="settings-section-title">Appearance</h2>
           <div className="settings-row"><span className="settings-label">Theme</span><div className="theme-toggle" role="group" aria-label="Theme"><button aria-pressed={preferences.theme === 'dark'} className={preferences.theme !== 'light' ? 'active' : ''} onClick={() => void onPreferences({ ...preferences, theme: 'dark' })}>Dark</button><button aria-pressed={preferences.theme === 'light'} className={preferences.theme === 'light' ? 'active' : ''} onClick={() => void onPreferences({ ...preferences, theme: 'light' })}>Light</button></div><span className="settings-desc">Choose the overall interface theme.</span></div>
           <div className="settings-row"><span className="settings-label">Palette</span><select aria-label="Palette" value={preferences.palette ?? 'default'} onChange={(event) => void onPreferences({ ...preferences, palette: event.target.value as StudioPreferences['palette'] })}><option value="default">Vapormint mint</option><option value="cinema">Cinema red</option><option value="ocean">Ocean blue</option></select><span className="settings-desc">Accent color for buttons and highlights.</span></div>
-          <div className="settings-row"><span className="settings-label">Expert mode</span><label className="toggle-switch"><input type="checkbox" checked={preferences.expertMode} onChange={(event) => void onPreferences({ ...preferences, expertMode: event.target.checked })} /><span className="toggle-track" /></label><span className="settings-desc">Show field order, rotation, color management, and compatibility controls.</span></div>
+          <div className="settings-row"><span className="settings-label">Expert mode</span><label className="toggle-switch"><input type="checkbox" aria-label="Expert mode" checked={preferences.expertMode} onChange={(event) => void onPreferences({ ...preferences, expertMode: event.target.checked })} /><span className="toggle-track" /></label><span className="settings-desc">Show manual processing settings, source analysis, and self-tune controls on Process clips.</span></div>
           <button className="ghost show-welcome" onClick={onShowWelcome}>Show welcome guide</button>
         </>}
         {settingsTab === 'general' && <><h2 className="settings-section-title">General</h2>
           <div className="settings-row"><span className="settings-label">Project name</span><div className="location-row"><input aria-label="Project name" value={session.name} maxLength={100} onChange={(event) => onSession({ ...session, name: event.target.value })} /></div></div>
-          <div className="settings-row"><span className="settings-label">Watched folders</span><span className="settings-desc">{session.watchFolders.length ? session.watchFolders.join(', ') : 'None configured for this project.'}</span></div>
+          <div className="settings-row stacked"><div><span className="settings-label">Watched folders</span><span className="settings-desc">New videos in these folders are added to this project. Add one from Home.</span></div>{session.watchFolders.length ? <ul className="watch-folder-list">{session.watchFolders.map((folder) => <li key={folder}><span title={folder}>{folder}</span><button className="ghost" onClick={() => onSession({ ...session, watchFolders: session.watchFolders.filter((item) => item !== folder) })}>Remove</button></li>)}</ul> : <span className="settings-desc">None configured for this project.</span>}</div>
         </>}
         {settingsTab === 'folders' && <><h2 className="settings-section-title">Project locations</h2>
           <div className="settings-row"><span className="settings-label">Project library</span><span className="settings-desc">Main project data, timelines and metadata.</span><div className="location-row"><input readOnly title={preferences.libraryPath} value={preferences.libraryPath} /><button className="ghost" onClick={() => choose('libraryPath')}>Browse &rarr;</button></div></div>
@@ -1262,7 +1328,8 @@ function Settings({ session, preferences, runtime, saveState, onSession, onWorks
           <div className="settings-runtime">{tools.map(([name, ok]) => <div key={name}><span>{name}</span><b>{ok ? 'Ready' : 'Missing'}</b></div>)}</div></div>
       </aside>
     </div>
-    <footer className="settings-footer"><div className="settings-footer-links"><button onClick={() => onNotice('Vapormint processes everything locally. No video data leaves your machine.')}>Privacy</button><button onClick={() => onNotice('Vapormint is provided as-is for personal use. No warranty expressed or implied.')}>Terms</button><button onClick={() => onNotice('Vapormint uses FFmpeg (LGPL), VapourSynth (LGPL), yt-dlp (Unlicense), Electron (MIT), React (MIT).')}>Licenses</button></div><span>Vapormint {appVersion}</span></footer>
+    <footer className="settings-footer"><div className="settings-footer-links"><button onClick={() => setLegal('privacy')}>Privacy</button><button onClick={() => setLegal('terms')}>Terms</button><button onClick={() => setLegal('licenses')}>Licenses</button></div><span>Vapormint {appVersion}</span></footer>
+    {legal && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setLegal(undefined); }}><section className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="legal-title"><span className="eyebrow">VAPORMINT</span><h2 id="legal-title">{legalCopy[legal][0]}</h2><p>{legalCopy[legal][1]}</p><div className="dialog-actions"><button className="primary" onClick={() => setLegal(undefined)}>Close</button></div></section></div>}
   </section>;
 }
 

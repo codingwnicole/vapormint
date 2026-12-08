@@ -352,6 +352,139 @@ export interface DesktopApi {
   updateTool(name: string): Promise<{ ok: boolean; message: string; version?: string }>;
 }
 
+const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof value === 'string' && (allowed as readonly string[]).includes(value) ? value as T : fallback;
+
+const finite = (value: unknown, fallback: number) => {
+  const number = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(number) ? number : fallback;
+};
+
+const legacyAspectPresets: Record<string, AspectPreset> = {
+  '16:9': 'One-column landscape · 540×304',
+  Square: 'One-column square · 540×540',
+  'Portrait 4:5': 'One-column portrait · 540×675',
+  'Tall 2:3': 'One-column tall portrait · 540×810',
+  Classic: 'Custom',
+};
+
+/** Fill every recipe field. A missing or unknown value keeps the default instead of `undefined`, which used to crash the Process screen. */
+export function normalizeRecipe(raw?: (Partial<ClipRecipe> & { fadeIn?: boolean; fadeOut?: boolean }) | null): ClipRecipe {
+  const base = defaultRecipe();
+  const legacy = raw ?? {};
+  const aspectRaw = typeof legacy.aspectPreset === 'string' ? legacyAspectPresets[legacy.aspectPreset] ?? legacy.aspectPreset : undefined;
+  const outputRaw = legacy.outputFormat === ('PNG Sequence' as OutputFormat) ? 'ProRes 422' : legacy.outputFormat;
+  const denoiseRaw = legacy.denoise === ('Quality' as ClipRecipe['denoise']) ? 'Fine detail' : legacy.denoise;
+  const rotation = ([0, 90, 180, 270] as const).find((value) => value === legacy.rotation);
+  return {
+    cropTop: finite(legacy.cropTop, base.cropTop),
+    cropBottom: finite(legacy.cropBottom, base.cropBottom),
+    cropLeft: finite(legacy.cropLeft, base.cropLeft),
+    cropRight: finite(legacy.cropRight, base.cropRight),
+    aspectPreset: oneOf(aspectRaw, aspectPresets, base.aspectPreset),
+    customRatioWidth: Math.max(1, finite(legacy.customRatioWidth, base.customRatioWidth)),
+    customRatioHeight: Math.max(1, finite(legacy.customRatioHeight, base.customRatioHeight)),
+    masterSize: oneOf(legacy.masterSize, masterSizes, base.masterSize),
+    masterWidth: Math.max(1, finite(legacy.masterWidth, base.masterWidth)),
+    masterHeight: legacy.masterHeight == null ? undefined : finite(legacy.masterHeight, 0) || undefined,
+    look: oneOf(legacy.look, looks, base.look),
+    deinterlace: oneOf(legacy.deinterlace, deinterlaceChoices, base.deinterlace),
+    fieldOrder: oneOf(legacy.fieldOrder, ['Auto', 'Top first', 'Bottom first'] as const, base.fieldOrder),
+    restoration: oneOf(legacy.restoration, ['Off', 'Debilinear', 'Debicubic'] as const, base.restoration),
+    rotation: rotation ?? base.rotation,
+    motion: oneOf(legacy.motion, ['Original', '30 fps', '60 fps'] as const, base.motion),
+    denoise: oneOf(denoiseRaw, ['Off', 'Balanced', 'Fine detail'] as const, base.denoise),
+    denoiseStrength: finite(legacy.denoiseStrength, base.denoiseStrength),
+    sharpen: oneOf(legacy.sharpen, ['Off', 'Natural', 'Adaptive'] as const, base.sharpen),
+    sharpenStrength: finite(legacy.sharpenStrength, base.sharpenStrength),
+    deband: typeof legacy.deband === 'boolean' ? legacy.deband : base.deband,
+    reverse: typeof legacy.reverse === 'boolean' ? legacy.reverse : base.reverse,
+    fade: typeof legacy.fade === 'boolean' ? legacy.fade : Boolean(legacy.fadeIn || legacy.fadeOut),
+    extractFrames: typeof legacy.extractFrames === 'boolean' ? legacy.extractFrames : base.extractFrames,
+    frameExtraction: oneOf(legacy.frameExtraction, ['Every processed frame', 'Custom frame rate'] as const, base.frameExtraction),
+    frameFps: Math.max(0.01, finite(legacy.frameFps, base.frameFps)),
+    outputFormat: oneOf(outputRaw, outputFormats, base.outputFormat),
+    saveVapourSynthScript: typeof legacy.saveVapourSynthScript === 'boolean' ? legacy.saveVapourSynthScript : base.saveVapourSynthScript,
+    fallbackMode: oneOf(legacy.fallbackMode, ['Strict VapourSynth', 'Allow FFmpeg fallback'] as const, base.fallbackMode),
+    colorManagement: oneOf(legacy.colorManagement, ['Auto', 'SDR Rec.709', 'Convert 601 to 709', 'HDR PQ to SDR', 'HDR HLG to SDR', 'Preserve'] as const, base.colorManagement),
+  };
+}
+
+export function normalizeSession(value?: (Partial<Omit<StudioSession, 'sources' | 'clips'>> & {
+  sources?: Array<Partial<StudioSource> & { sourceAnalysis?: Partial<SourceAnalysis> }>;
+  clips?: Array<Partial<SessionClip> & { recipe?: Partial<ClipRecipe> & { fadeIn?: boolean; fadeOut?: boolean } }>;
+}) | null): StudioSession {
+  const now = new Date().toISOString();
+  const session = value ?? {};
+  return {
+    version: 6,
+    id: session.id || crypto.randomUUID(),
+    name: session.name?.trim() || 'Untitled Vapormint',
+    created: session.created || now,
+    updated: session.updated || session.created || now,
+    activeSourceId: session.activeSourceId,
+    watchFolders: Array.isArray(session.watchFolders) ? session.watchFolders.filter((folder): folder is string => typeof folder === 'string' && folder.length > 0) : [],
+    downloadPath: session.downloadPath,
+    exportPath: session.exportPath,
+    sources: (session.sources ?? []).map((source) => {
+      const analysis: Partial<SourceAnalysis> = source.sourceAnalysis ?? {};
+      const width = finite(analysis.width, 0);
+      const height = finite(analysis.height, 0);
+      const fps = finite(analysis.fps, 0);
+      return {
+        id: source.id || crypto.randomUUID(),
+        sourcePath: source.sourcePath || '',
+        playbackPath: source.playbackPath,
+        thumbnailPath: source.thumbnailPath,
+        fileUrl: source.fileUrl || '',
+        thumbnailUrl: source.thumbnailUrl,
+        displayName: source.displayName || 'Untitled source',
+        episodeLabel: source.episodeLabel || source.displayName || 'Untitled source',
+        progress: finite(source.progress, 0),
+        finished: source.finished ?? false,
+        missing: source.missing ?? false,
+        sourceAnalysis: {
+          ...analysis,
+          duration: finite(analysis.duration, 0),
+          width,
+          height,
+          fps,
+          codec: analysis.codec ?? 'unknown',
+          format: analysis.format ?? 'unknown',
+          pixelFormat: analysis.pixelFormat ?? 'unknown',
+          bitDepth: finite(analysis.bitDepth, 8),
+          bitrate: finite(analysis.bitrate, 0),
+          colorSpace: analysis.colorSpace ?? 'unknown',
+          colorTransfer: analysis.colorTransfer ?? 'unknown',
+          hdr: oneOf(analysis.hdr, ['SDR', 'HDR PQ', 'HDR HLG', 'Unknown'] as const, 'Unknown'),
+          scanType: oneOf(analysis.scanType, ['Progressive', 'Interlaced', 'Unknown'] as const, 'Unknown'),
+          fieldOrder: analysis.fieldOrder ?? 'unknown',
+          variableFrameRate: analysis.variableFrameRate ?? false,
+          qualitySummary: analysis.qualitySummary ?? `${width}×${height} · ${fps.toFixed(3)} fps`,
+        },
+      };
+    }),
+    clips: (session.clips ?? []).map((clip) => ({
+      preserveImportedRecipe: clip.preserveImportedRecipe,
+      id: clip.id || crypto.randomUUID(),
+      sourceId: clip.sourceId || '',
+      name: clip.name?.trim() || 'Clip',
+      start: finite(clip.start, 0),
+      end: finite(clip.end, 0),
+      completed: clip.completed ?? false,
+      thumbnailUrl: clip.thumbnailUrl,
+      selfTuned: clip.selfTuned,
+      outputPath: clip.outputPath,
+      processingEngine: clip.processingEngine,
+      fallbackReason: clip.fallbackReason,
+      outputWarnings: clip.outputWarnings,
+      pngFramesPath: clip.pngFramesPath,
+      receiptPath: clip.receiptPath,
+      recipe: normalizeRecipe(clip.recipe),
+    })),
+  };
+}
+
 export const defaultRecipe = (): ClipRecipe => ({
   cropTop: 0,
   cropBottom: 0,

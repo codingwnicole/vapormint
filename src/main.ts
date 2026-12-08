@@ -12,7 +12,7 @@ import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
 import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
-import { buildReceipt, byteRange, assertPublicVideoUrl, defaultRecipe, safeFileName, type DownloadBrowser, type ExportRequest, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
+import { buildReceipt, byteRange, assertPublicVideoUrl, normalizeSession, safeFileName, type DownloadBrowser, type ExportRequest, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -26,9 +26,16 @@ const diagStream = createWriteStream(diagLogPath, { flags: 'a' });
 const origLog = console.log.bind(console);
 const origErr = console.error.bind(console);
 const origWarn = console.warn.bind(console);
-console.log = (...args: unknown[]) => { origLog(...args); diagStream.write(new Date().toISOString() + ' [LOG] ' + args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ') + '\n'); };
-console.error = (...args: unknown[]) => { origErr(...args); diagStream.write(new Date().toISOString() + ' [ERR] ' + args.map(a => typeof a === 'object' ? (a instanceof Error ? a.stack ?? a.message : JSON.stringify(a)) : String(a)).join(' ') + '\n'); };
-console.warn = (...args: unknown[]) => { origWarn(...args); diagStream.write(new Date().toISOString() + ' [WRN] ' + args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ') + '\n'); };
+const formatLogArg = (arg: unknown): string => {
+  if (arg instanceof Error) return arg.stack ?? arg.message;
+  if (typeof arg === 'object' && arg !== null) {
+    try { return JSON.stringify(arg); } catch { return String(arg); }
+  }
+  return String(arg);
+};
+console.log = (...args: unknown[]) => { origLog(...args); diagStream.write(new Date().toISOString() + ' [LOG] ' + args.map(formatLogArg).join(' ') + '\n'); };
+console.error = (...args: unknown[]) => { origErr(...args); diagStream.write(new Date().toISOString() + ' [ERR] ' + args.map(formatLogArg).join(' ') + '\n'); };
+console.warn = (...args: unknown[]) => { origWarn(...args); diagStream.write(new Date().toISOString() + ' [WRN] ' + args.map(formatLogArg).join(' ') + '\n'); };
 
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
 declare const MAIN_WINDOW_VITE_NAME: string;
@@ -37,11 +44,13 @@ const videoExtensions = new Set(['.mp4', '.mov', '.mkv', '.avi', '.m4v', '.webm'
 let mainWindow: BrowserWindow | null = null;
 let exportController: AbortController | null = null;
 let taskController: AbortController | null = null;
-// Own controller: a background self-tune must never cancel an import, download, or re-analysis.
+// Own controllers: a background self-tune or still render must never cancel an import, download, or re-analysis.
 let tuneController: AbortController | null = null;
+let stillController: AbortController | null = null;
 let activeSession: StudioSession | null = null;
 const watchers = new Map<string, { watcher: FSWatcher; projectId: string }>();
 const watchTimers = new Map<string, NodeJS.Timeout>();
+const scanningFolders = new Set<string>();
 
 const mediaUrl = (file: string) => pathToFileURL(file).href.replace('file://', 'local-media://local');
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -55,6 +64,8 @@ function showFatalError(title: string, error: unknown) {
 function stopBackgroundWork() {
   exportController?.abort();
   taskController?.abort();
+  tuneController?.abort();
+  stillController?.abort();
   stopMediaProcesses();
   for (const timer of watchTimers.values()) clearTimeout(timer);
   watchTimers.clear();
@@ -133,35 +144,6 @@ async function persistPreferences(preferences: StudioPreferences, allowFallback 
   const resolved = await ensurePreferenceFolders(preferences, allowFallback ? fallbackPreferences() : undefined);
   await atomicJson(preferencesPath(), resolved);
   return resolved;
-}
-
-function normalizeSession(value: Partial<StudioSession>): StudioSession {
-  const now = new Date().toISOString();
-  return {
-    version: 6,
-    id: value.id ?? crypto.randomUUID(),
-    name: value.name?.trim() || 'Untitled Vapormint',
-    created: value.created ?? now,
-    updated: value.updated ?? value.created ?? now,
-    activeSourceId: value.activeSourceId,
-    watchFolders: value.watchFolders ?? [],
-    sources: (value.sources ?? []).map((source) => ({
-      ...source,
-      missing: source.missing ?? false,
-      sourceAnalysis: {
-        ...source.sourceAnalysis,
-        format: source.sourceAnalysis.format ?? 'unknown', pixelFormat: source.sourceAnalysis.pixelFormat ?? 'unknown', bitDepth: source.sourceAnalysis.bitDepth ?? 8,
-        bitrate: source.sourceAnalysis.bitrate ?? 0, colorTransfer: source.sourceAnalysis.colorTransfer ?? 'unknown', hdr: source.sourceAnalysis.hdr ?? 'Unknown',
-        scanType: source.sourceAnalysis.scanType ?? 'Unknown', fieldOrder: source.sourceAnalysis.fieldOrder ?? 'unknown', variableFrameRate: source.sourceAnalysis.variableFrameRate ?? false,
-        qualitySummary: source.sourceAnalysis.qualitySummary ?? `${source.sourceAnalysis.width}×${source.sourceAnalysis.height} · ${source.sourceAnalysis.fps.toFixed(3)} fps`,
-      },
-    })),
-    clips: (value.clips ?? []).map((clip) => {
-      const legacy = clip.recipe as typeof clip.recipe & { fadeIn?: boolean; fadeOut?: boolean };
-      const aspectPreset = ({ '16:9': 'One-column landscape · 540×304', Square: 'One-column square · 540×540', 'Portrait 4:5': 'One-column portrait · 540×675', 'Tall 2:3': 'One-column tall portrait · 540×810', Classic: 'Custom' } as Record<string, typeof legacy.aspectPreset>)[legacy.aspectPreset] ?? legacy.aspectPreset;
-      return { ...clip, recipe: { ...defaultRecipe(), ...legacy, aspectPreset, outputFormat: legacy.outputFormat === ('PNG Sequence' as typeof legacy.outputFormat) ? 'ProRes 422' : legacy.outputFormat, denoise: legacy.denoise === ('Quality' as typeof legacy.denoise) ? 'Fine detail' : legacy.denoise, fade: legacy.fade ?? legacy.fadeIn ?? legacy.fadeOut ?? false } };
-    }),
-  };
 }
 
 const projectFolder = (session: StudioSession, preferences: StudioPreferences) => path.join(preferences.libraryPath, session.id);
@@ -374,20 +356,27 @@ async function importVideos(session: StudioSession, mode: 'files' | 'season' | '
 }
 
 async function scanWatchedFolder(folder: string, preferences: StudioPreferences, projectId: string) {
-  const startingSession = activeSession?.id === projectId ? activeSession : await loadProject(projectId, preferences);
-  if (!startingSession.watchFolders.includes(folder)) return;
-  const known = new Set(startingSession.sources.map((source) => path.resolve(source.sourcePath).toLowerCase()));
-  const files = (await sourceFiles(folder)).filter((file) => !known.has(path.resolve(file).toLowerCase()));
-  if (!files.length) return;
-  const sources: StudioSource[] = [];
-  for (const [index, file] of files.entries()) sources.push(await prepareSource(file, episodeLabel(file, startingSession.sources.length + index, true), projectFolder(startingSession, preferences), sendTaskProgress));
-  const latest = activeSession?.id === projectId ? activeSession : await loadProject(projectId, preferences);
-  const existing = new Set(latest.sources.map((source) => path.resolve(source.sourcePath).toLowerCase()));
-  const fresh = sources.filter((source) => !existing.has(path.resolve(source.sourcePath).toLowerCase()));
-  const saved = await writeProject({ ...latest, sources: [...latest.sources, ...fresh] }, preferences);
-  if (activeSession?.id === projectId) {
-    activeSession = saved;
-    mainWindow?.webContents.send('watch:sources', fresh);
+  if (scanningFolders.has(folder)) return;
+  scanningFolders.add(folder);
+  try {
+    const startingSession = activeSession?.id === projectId ? activeSession : await loadProject(projectId, preferences);
+    if (!startingSession.watchFolders.includes(folder)) return;
+    const known = new Set(startingSession.sources.map((source) => path.resolve(source.sourcePath).toLowerCase()));
+    const files = (await sourceFiles(folder)).filter((file) => !known.has(path.resolve(file).toLowerCase()));
+    if (!files.length) return;
+    const sources: StudioSource[] = [];
+    for (const [index, file] of files.entries()) sources.push(await prepareSource(file, episodeLabel(file, startingSession.sources.length + index, true), projectFolder(startingSession, preferences), sendTaskProgress));
+    const latest = activeSession?.id === projectId ? activeSession : await loadProject(projectId, preferences);
+    const existing = new Set(latest.sources.map((source) => path.resolve(source.sourcePath).toLowerCase()));
+    const fresh = sources.filter((source) => !existing.has(path.resolve(source.sourcePath).toLowerCase()));
+    if (!fresh.length) return;
+    const saved = await writeProject({ ...latest, sources: [...latest.sources, ...fresh] }, preferences);
+    if (activeSession?.id === projectId) {
+      activeSession = saved;
+      mainWindow?.webContents.send('watch:sources', fresh);
+    }
+  } finally {
+    scanningFolders.delete(folder);
   }
 }
 
@@ -533,7 +522,7 @@ function createWindow(theme: StudioPreferences['theme'] = 'dark') {
 }
 
 process.on('uncaughtException', (error) => { showFatalError('Vapormint encountered an unexpected error', error); app.quit(); });
-process.on('unhandledRejection', (error) => showFatalError('Vapormint could not complete an operation', error));
+process.on('unhandledRejection', (error) => console.error('[unhandledRejection]', error));
 
 const hasInstanceLock = app.requestSingleInstanceLock();
 if (!hasInstanceLock) app.quit();
@@ -587,14 +576,16 @@ else void app.whenReady().then(async () => {
       finally { if (tuneController === controller) tuneController = null; }
     } catch (e) { console.error('[previewTune] FAILED', e); throw e; }
   });
-  // Own controller: a still must not cancel self-tune or an export, only the previous still.
-  let stillController: AbortController | null = null;
   ipcMain.handle('still:render', async (_event, request: ExportRequest, time: number) => {
     if (!Number.isFinite(time)) throw new Error('Invalid frame time.');
     stillController?.abort();
     const controller = new AbortController();
     stillController = controller;
-    return `${mediaUrl(await renderStill(request, time, controller.signal))}?v=${Date.now()}`;
+    try {
+      return `${mediaUrl(await renderStill(request, time, controller.signal))}?v=${Date.now()}`;
+    } finally {
+      if (stillController === controller) stillController = null;
+    }
   });
   ipcMain.handle('task:cancel', () => { exportController?.abort(); taskController?.abort(); tuneController?.abort(); });
   ipcMain.handle('tune:cancel', () => { tuneController?.abort(); });
@@ -758,16 +749,27 @@ else void app.whenReady().then(async () => {
 
 
   protocol.handle('local-media', async (req) => {
-    const filePath = decodeURIComponent(new URL(req.url).pathname).replace(/^\/([A-Z]:)/, '$1');
+    let filePath: string;
+    try {
+      filePath = decodeURIComponent(new URL(req.url).pathname).replace(/^\/([a-zA-Z]:)/, '$1');
+    } catch {
+      return new Response('Bad Request', { status: 400 });
+    }
     if (!filePath.match(/\.(mp4|m4v|mkv|mov|avi|webm|ts|m2ts|mts|mpg|mpeg|wmv|flv|gif|png|jpg|jpeg|webp|bmp|tiff?)$/i)) return new Response('Forbidden', { status: 403 });
-    const total = await stat(filePath).then((info) => info.size, () => -1);
-    if (total < 0) return new Response('Not found', { status: 404 });
+    const info = await stat(filePath).catch(() => null);
+    if (!info || !info.isFile()) return new Response('Not found', { status: 404 });
+    const total = info.size;
     const header = req.headers.get('range');
+    const mimeTypes: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.gif': 'image/gif', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+    const contentType = mimeTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+    if (total === 0) {
+      if (header) return new Response(null, { status: 416, headers: { 'Content-Range': 'bytes */0' } });
+      return new Response(null, { status: 200, headers: { 'Accept-Ranges': 'bytes', 'Content-Length': '0', 'Content-Type': contentType } });
+    }
     const range = byteRange(header, total);
     if (!range) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${total}` } });
     const { start, end } = range;
-    const mimeTypes: Record<string, string> = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.gif': 'image/gif', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
-    const headers: Record<string, string> = { 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Content-Type': mimeTypes[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream' };
+    const headers: Record<string, string> = { 'Accept-Ranges': 'bytes', 'Content-Length': String(end - start + 1), 'Content-Type': contentType };
     if (header) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
     return new Response(Readable.toWeb(createReadStream(filePath, { start, end })) as ReadableStream, { status: header ? 206 : 200, headers });
   });

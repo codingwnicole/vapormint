@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { byteRange, colorPipeline, aspectRatio, applyLook, assertPublicVideoUrl, defaultRecipe, downloadFailureMessage, downloadCookieArguments, fitCropToAspect, frameTimingEvidence, joinTouchingClips, moveCrop, normalizeClipRange, orientedSourceDimensions, outputDimensions, pixelAdvice, readyWithRecipe, safeFileName, scanEvidenceFromSamples, sourceGuidanceItems, sourceVerdict, setCropEdge, suggestedRecipePatch, suggestedRecipes, buildReceipt, previewSettingsForEvidence, runPreviewLoop, previewSettingsToRecipePatch } from './shared.ts';
+import { byteRange, colorPipeline, aspectRatio, applyLook, assertPublicVideoUrl, defaultRecipe, downloadFailureMessage, downloadCookieArguments, fitCropToAspect, frameTimingEvidence, joinTouchingClips, moveCrop, normalizeClipRange, normalizeRecipe, normalizeSession, orientedSourceDimensions, outputDimensions, pixelAdvice, readyWithRecipe, safeFileName, scanEvidenceFromSamples, sourceGuidanceItems, sourceVerdict, setCropEdge, suggestedRecipePatch, suggestedRecipes, buildReceipt, previewSettingsForEvidence, runPreviewLoop, previewSettingsToRecipePatch } from './shared.ts';
 
 assert.deepEqual(byteRange(undefined, 100), { start: 0, end: 99 });
 assert.deepEqual(byteRange('bytes=10-', 100), { start: 10, end: 99 });
@@ -238,3 +238,34 @@ console.log('preview-loop self-check passed');
   assert.equal(previewSettingsToRecipePatch({ deinterlace: false, deband: false, denoise: false, sharpen: false }, { deinterlace: 'Inverse Telecine' }).deinterlace, 'Inverse Telecine');
 }
 console.log('color + telecine self-check passed');
+{
+  const full = defaultRecipe();
+  assert.deepEqual(normalizeRecipe(full), full);
+  const wiped = normalizeRecipe({ ...full, aspectPreset: undefined, outputFormat: undefined, denoise: undefined, look: undefined, fade: undefined } as never);
+  assert.equal(wiped.aspectPreset, 'Free');
+  assert.equal(wiped.outputFormat, 'ProRes 422');
+  assert.equal(wiped.denoise, 'Off');
+  assert.equal(wiped.look, 'Custom');
+  assert.equal(wiped.fade, false);
+  assert.equal(normalizeRecipe({ aspectPreset: '16:9' } as never).aspectPreset, 'One-column landscape · 540×304');
+  assert.equal(normalizeRecipe({ aspectPreset: 'Square', fadeOut: true } as never).aspectPreset, 'One-column square · 540×540');
+  assert.equal(normalizeRecipe({ fadeOut: true } as never).fade, true);
+  assert.equal(normalizeRecipe({ outputFormat: 'PNG Sequence', denoise: 'Quality' } as never).outputFormat, 'ProRes 422');
+  assert.equal(normalizeRecipe({ denoise: 'Quality' } as never).denoise, 'Fine detail');
+  assert.equal(normalizeRecipe({ aspectPreset: 'not-a-preset', outputFormat: 'nope' } as never).aspectPreset, 'Free');
+  assert.equal(aspectRatio(normalizeRecipe({ aspectPreset: undefined } as never)), undefined);
+  const old = normalizeSession({
+    name: '  Old cut  ',
+    sources: [{ id: 's', sourcePath: 'a.mp4', displayName: 'A', episodeLabel: 'A', sourceAnalysis: { width: 640, height: 480 } }],
+    clips: [{ id: 'c', sourceId: 's', name: 'bit', start: 1, end: 2, recipe: { aspectPreset: 'Square', fadeOut: true } }],
+  } as never);
+  assert.equal(old.name, 'Old cut');
+  assert.equal(old.version, 6);
+  assert.equal(old.sources[0].sourceAnalysis.fps, 0);
+  assert.equal(old.sources[0].sourceAnalysis.qualitySummary, '640×480 · 0.000 fps');
+  assert.equal(old.clips[0].recipe.aspectPreset, 'One-column square · 540×540');
+  assert.equal(old.clips[0].recipe.fade, true);
+  assert.equal(old.clips[0].completed, false);
+  assert.equal(aspectRatio(old.clips[0].recipe), 1);
+}
+console.log('legacy session self-check passed');
