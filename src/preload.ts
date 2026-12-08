@@ -44,6 +44,7 @@ const api: DesktopApi = {
   },
   checkForUpdates: () => ipcRenderer.invoke('update:check'),
   applyUpdate: () => ipcRenderer.invoke('update:apply'),
+  restartUpdate: () => ipcRenderer.invoke('restart:update'),
   onUpdateProgress: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, info: UpdateInfo) => callback(info);
     ipcRenderer.on('update:progress', listener);

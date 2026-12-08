@@ -633,9 +633,7 @@ else void app.whenReady().then(async () => {
         const done = () => { autoUpdater.removeAllListeners('update-downloaded'); autoUpdater.removeAllListeners('update-not-available'); autoUpdater.removeAllListeners('error'); resolve(); };
         autoUpdater.once('update-downloaded', async () => {
           done();
-          reply({ status: 'downloaded', version: tag, message: `Vapormint ${tag} is ready — restart to finish updating`, percent: 100 });
-          const { response } = await dialog.showMessageBox(mainWindow!, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, message: `Vapormint ${tag} is ready`, detail: 'Restart to finish updating. If you choose Later, it installs the next time Vapormint starts.' });
-          if (response === 0) autoUpdater.quitAndInstall();
+          reply({ status: 'downloaded', version: tag, message: `Vapormint ${tag} is ready — click "Restart to update"`, percent: 100 });
         });
         autoUpdater.once('update-not-available', () => { done(); reply({ status: 'current', version: app.getVersion(), message: `You are on the latest version (${app.getVersion()})`, percent: 0 }); });
         autoUpdater.once('error', (error) => { done(); reply({ status: 'error', version: tag, message: `Update failed: ${errorMessage(error)}`, percent: 0 }); });
@@ -694,13 +692,16 @@ else void app.whenReady().then(async () => {
         await rm(old, { recursive: true, force: true }).catch(() => {});
       } finally { await capture('hdiutil', ['detach', mountPoint, '-force']).catch(() => {}); }
       await rm(dmgPath, { force: true }).catch(() => {});
-      reply({ status: 'current', version: latestRelease.tag, message: 'Update installed — restart to use the new version', percent: 100 });
-      const { response } = await dialog.showMessageBox(mainWindow!, { type: 'info', buttons: ['Restart now', 'Later'], defaultId: 0, message: `Vapormint ${latestRelease.tag} installed`, detail: 'Restart to use the new version.' });
-      if (response === 0) { app.relaunch(); app.quit(); }
+      reply({ status: 'current', version: latestRelease.tag, message: `Vapormint ${latestRelease.tag} installed — click "Restart to update"`, percent: 100 });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       reply({ status: 'error', version: latestRelease?.tag ?? '', message: `Update failed: ${msg}`, percent: 0 });
     }
+  });
+
+  ipcMain.handle('restart:update', () => {
+    app.relaunch();
+    app.quit();
   });
 
   // ---- Tool updates ----

@@ -347,6 +347,7 @@ export interface DesktopApi {
   onWatchSources(callback: (sources: StudioSource[]) => void): () => void;
   checkForUpdates(): Promise<UpdateInfo>;
   applyUpdate(): Promise<void>;
+  restartUpdate(): Promise<void>;
   onUpdateProgress(callback: (info: UpdateInfo) => void): () => void;
   checkToolUpdates(): Promise<ToolVersionInfo[]>;
   updateTool(name: string): Promise<{ ok: boolean; message: string; version?: string }>;
