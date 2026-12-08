@@ -1,7 +1,7 @@
 {
   "name": "lqs-cutting-floor",
   "productName": "Vapormint",
-  "version": "2.3.11",
+  "version": "2.3.12",
   "author": "LQ",
   "description": "Cross-platform desktop video sifting and VapourSynth processing studio.",
   "main": ".vite/build/main.cjs",
@@ -45,5 +45,6 @@
     "electron-winstaller@5.4.4": true
   }
 }
+
 
 

@@ -191,7 +191,8 @@ export default function App() {
     const last = preferences.lastUpdatedVersion;
     if (last === appVersion) return;
     void window.cuttingFloor.checkForUpdates().then((info) => {
-      if (info.status === 'available' || info.status === 'current') {
+      // Only show the changelog once the user is on the latest release.
+      if (info.status === 'current') {
         const notes = info.notes;
         if (notes) setChangelog({ version: appVersion, notes });
       }
