@@ -610,11 +610,11 @@ else void app.whenReady().then(async () => {
       const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`, { headers: { Accept: 'application/vnd.github+json' } });
       if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
       const releases = (await res.json()) as Release[];
-      const stable = findCompatibleRelease(releases, process.platform, process.arch);
+const stable = findCompatibleRelease(releases, process.platform, process.arch);
       if (!stable) return reply({ status: 'current', version: current, message: 'No compatible release is published for this platform yet.', percent: 0 });
       latestRelease = { tag: stable.tag_name, url: stable.html_url, release: stable };
       if (isNewer(stable.tag_name, current)) return reply({ status: 'available', version: stable.tag_name, message: `Version ${stable.tag_name} is available — click "Install update" to download it`, percent: 0 });
-      return reply({ status: 'current', version: current, message: `You are on the latest version (${current})`, percent: 0 });
+      return reply({ status: 'current', version: current, message: `You are on the latest version (${current})`, percent: 0, notes: stable.body ?? undefined });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       return reply({ status: 'error', version: current, message: `Update check failed (${msg})`, percent: 0 });

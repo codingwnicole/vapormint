@@ -1,5 +1,5 @@
 export interface ReleaseAsset { name:string; browser_download_url?:string }
-export interface Release { tag_name:string; html_url:string; draft?:boolean; prerelease?:boolean; assets?:ReleaseAsset[] }
+export interface Release { tag_name:string; html_url:string; draft?:boolean; prerelease?:boolean; assets?:ReleaseAsset[]; body?:string }
 
 function matchesPlatform(n:string, platform:string, arch:string):boolean {
   if (platform === 'win32') return /\.exe$/.test(n) && /setup/.test(n);

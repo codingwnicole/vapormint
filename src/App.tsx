@@ -137,6 +137,8 @@ export default function App() {
   // Update notify: set by the background check on launch and by any manual check.
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo>();
   const [updateDismissed, setUpdateDismissed] = useState(false);
+  // Changelog popup: shown once per version after an update.
+  const [changelog, setChangelog] = useState<{ version: string; notes: string }>();
   const video = useRef<HTMLVideoElement>(null);
   const sessionRef = useRef<StudioSession | undefined>(undefined);
   const modal = useRef<HTMLElement | null>(null);
@@ -182,6 +184,19 @@ export default function App() {
     const timer = window.setTimeout(() => { void window.cuttingFloor.checkForUpdates(); }, 2500);
     return () => { stopUpdate(); window.clearTimeout(timer); };
   }, [loaded.current]);
+
+  // Changelog popup: once per version, after an update lands.
+  useEffect(() => {
+    if (!loaded.current || !preferences || !appVersion) return;
+    const last = preferences.lastUpdatedVersion;
+    if (last === appVersion) return;
+    void window.cuttingFloor.checkForUpdates().then((info) => {
+      if (info.status === 'available' || info.status === 'current') {
+        const notes = info.notes;
+        if (notes) setChangelog({ version: appVersion, notes });
+      }
+    }).catch(() => { /* changelog is optional; silence failures */ });
+  }, [loaded.current, preferences, appVersion]);
 
   useEffect(() => {
     if (!session || !loaded.current || (!projects.length && !session.sources.length && !session.clips.length && session.name === 'Untitled Vapormint')) return;
@@ -755,6 +770,13 @@ export default function App() {
         <span className="eyebrow">PROJECT LIBRARY</span><h2 id="project-dialog-title">{projectDialog.mode === 'create' ? 'Create a new project' : 'Rename project'}</h2>
         <label className="field"><span>PROJECT NAME</span><input autoFocus maxLength={100} value={projectDialog.name} onChange={(event) => setProjectDialog({ ...projectDialog, name: event.target.value })} /></label>
         <div className="dialog-actions"><button type="button" className="ghost" onClick={() => setProjectDialog(undefined)}>Cancel</button><button className="primary" disabled={!projectDialog.name.trim()}>{projectDialog.mode === 'create' ? 'Create project' : 'Save name'}</button></div>
+      </form>
+    </div>}
+    {changelog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setChangelog(undefined); }}>
+      <form ref={(node) => { modal.current = node; }} className="project-dialog" role="dialog" aria-modal="true" aria-labelledby="changelog-dialog-title" onSubmit={(event) => { event.preventDefault(); }}>
+        <span className="eyebrow">WHAT'S NEW</span><h2 id="changelog-dialog-title">Vapormint {changelog.version}</h2>
+        <div className="changelog-body" dangerouslySetInnerHTML={{ __html: changelog.notes.replace(/\n/g, '<br />') }} />
+        <div className="dialog-actions"><button className="primary" onClick={async () => { await savePreferences({ ...preferences, lastUpdatedVersion: changelog.version }); setChangelog(undefined); }}>Got it</button></div>
       </form>
     </div>}
     {taskStartedAt && <aside className="global-task" aria-busy="true" aria-live="polite">
@@ -1379,4 +1401,6 @@ function InfoTip({ children }: React.PropsWithChildren) {
 function EmptyPage({ title, action, onAction }: { title: string; action: string; onAction?(): void }) {
   return <section className="empty-page"><div className="empty-symbol">◇</div><h1>{title}</h1><p>Import a source and mark the moments you want to keep.</p>{onAction && <button className="primary" onClick={onAction}>{action}</button>}</section>;
 }
+
+
 

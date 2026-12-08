@@ -196,6 +196,8 @@ export interface StudioPreferences {
   palette?: 'default' | 'cinema' | 'ocean';
   onboardingComplete?: boolean;
   activeProjectId?: string;
+  /** App version the user last saw the changelog for. */
+  lastUpdatedVersion?: string;
 }
 
 export interface WorkspaceState {
@@ -1054,4 +1056,6 @@ export interface UpdateInfo {
   version: string;
   message: string;
   percent: number;
+  /** Release notes body (markdown stripped to plain text) for the changelog popup. */
+  notes?: string;
 }
