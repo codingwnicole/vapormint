@@ -482,7 +482,7 @@ async function exportClip(request: ExportRequest) {
     // Persist a render receipt next to the master: the verifiable record of this job
     // (source, recipe, engine, outputs, warnings). Best-effort — a missing receipt
     // must not fail the export.
-    try {
+    if (prefs.writeReceipts) try {
       // Name siblings after the actual output file ("Clip 01 2.mov" → "Clip 01 2.vpy"), as processClip does.
       const stem = path.join(path.dirname(outputPath), path.basename(outputPath, path.extname(outputPath)));
       const vapourSynthScriptPath = request.clip.recipe.saveVapourSynthScript ? `${stem}.vpy` : undefined;

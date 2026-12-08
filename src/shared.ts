@@ -192,6 +192,8 @@ export interface StudioPreferences {
   downloadPath: string;
   exportPath: string;
   expertMode: boolean;
+  /** Write a .receipt.json next to each export. Off unless true. */
+  writeReceipts?: boolean;
   theme?: 'dark' | 'light';
   palette?: 'default' | 'cinema' | 'ocean';
   onboardingComplete?: boolean;
@@ -512,11 +514,11 @@ export const defaultRecipe = (): ClipRecipe => ({
   deband: false,
   reverse: false,
   fade: false,
-  extractFrames: true,
+  extractFrames: false,
   frameExtraction: 'Every processed frame',
   frameFps: 30,
   outputFormat: 'ProRes 422',
-  saveVapourSynthScript: true,
+  saveVapourSynthScript: false,
   fallbackMode: 'Strict VapourSynth',
   colorManagement: 'Auto',
 });
@@ -557,7 +559,7 @@ export function sourceGuidanceItems(analysis: SourceAnalysis): SourceGuidanceIte
   const metadataScan = analysis.scanType === 'Unknown' ? `Field-order metadata is unknown.` : `Field-order metadata says ${analysis.scanType.toLowerCase()} (${analysis.fieldOrder}).`;
   const scanEvidence = scan ? `${metadataScan} ${scan.sampledWindows} windows / ${scan.sampledSeconds}s measured ${scan.topFirst + scan.bottomFirst} interlaced, ${scan.progressive} progressive, and ${scan.uncertain} uncertain frames.` : `${metadataScan} ${analysis.scanSample ?? 'No distributed cadence sample is stored for this source.'}`;
   const cadenceAgrees = Boolean(scan && scan.classification === analysis.scanType && scan.confidence === 'High');
-  const cadenceRecommendation = cadenceAgrees && analysis.scanType === 'Interlaced' ? 'QTGMC 30 (single rate) is the gif-maker default and is visibly sharper; Bwdif is the fast choice for low-RAM PCs, and QTGMC 60 suits fast stage clips. Compare on a moving edge before committing.' : 'Leave cadence processing off until moving edges confirm combing or a repeated-field cadence.';
+  const cadenceRecommendation = cadenceAgrees && analysis.scanType === 'Interlaced' ? 'QTGMC 30 (single rate) is the gif-maker default and is visibly sharper; Bwdif is the fast choice for low-RAM PCs, and QTGMC 60 suits fast stage clips. Compare on a moving edge before committing.' : 'Leave cadence processing off unless the self-tune preview measures combing on moving edges.';
   const items: SourceGuidanceItem[] = [{ title: scan?.classification === 'Mixed or uncertain' ? 'Cadence needs review' : `${scan?.classification ?? analysis.scanType} cadence`, confidence: scan?.confidence ?? 'Low', evidence: scanEvidence, recommendation: cadenceRecommendation, check: 'Inspect motion, diagonal edges, and scene changes for combing, judder, or cadence shifts.' }];
   if (scan?.repeatedFields) items.push({ title: 'Possible repeated-field cadence', confidence: 'Low', evidence: `${scan.repeatedFields} repeated fields appeared in sampled windows. This alone does not confirm telecine.`, recommendation: 'Keep inverse telecine off unless a dedicated VFM/VDecimate check and playback both show a stable film cadence.', check: 'Step through motion and cuts; look for a consistent repeated-frame pattern rather than isolated duplicates.' });
   const timing = analysis.frameTiming;
@@ -582,7 +584,7 @@ export function sourceGuidanceItems(analysis: SourceAnalysis): SourceGuidanceIte
 
 export function sourceVerdict(analysis: SourceAnalysis) {
   const scan = analysis.scanEvidence;
-  const cadence = scan?.classification === 'Interlaced' && scan.confidence === 'High' && analysis.scanType === 'Interlaced' ? 'Interlacing confirmed — deinterlacing is enabled.' : scan?.classification === 'Progressive' && scan.confidence === 'High' && analysis.scanType === 'Progressive' ? 'Progressive (normal) footage — no deinterlacing needed.' : 'Cadence not yet confirmed by sampling — self-tune will check the rendered preview for interlacing.';
+  const cadence = scan?.classification === 'Interlaced' && scan.confidence === 'High' && analysis.scanType === 'Interlaced' ? 'Interlacing confirmed — deinterlacing is enabled.' : scan?.classification === 'Progressive' && scan.confidence === 'High' && analysis.scanType === 'Progressive' ? 'Progressive (normal) footage — no deinterlacing needed.' : 'Cadence not confirmed by the source scan. Self-tune measures combing on the rendered preview and turns on QTGMC 30 if it finds any; Re-tune measures again.';
   const color = analysis.hdr === 'HDR PQ' || analysis.hdr === 'HDR HLG' ? ` ${analysis.hdr} transfer is explicitly tagged.` : '';
   return `${cadence}${color}`;
 }
