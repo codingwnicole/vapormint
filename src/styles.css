@@ -329,7 +329,8 @@ kbd { border: 1px solid var(--line); color: var(--muted); background: transparen
 .analysis-guide small { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .export-location { margin-top: 20px; }
 .export-location b { overflow: hidden; color: var(--muted); font: 400 11px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
-.analysis-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; flex: none; }
+.analysis-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px; flex: none; width: 100%; }
+.analysis-actions > button { width: 100%; }
 .analysis-guide details { flex: none; max-width: 100%; }
 .analysis-guide details.evidence-span { flex-basis: 100%; margin-top: 14px; }
 .analysis-guide details.evidence-span[open] { order: 10; }
