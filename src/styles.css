@@ -40,7 +40,7 @@ button, input, select { line-height: 1.25; }
 ::-webkit-scrollbar-thumb { background: var(--line-strong); }
 
 /* ===== App shell: horizontal nav, no sidebar ===== */
-.app-shell { height: 100%; display: grid; grid-template: 52px auto 1fr 28px / 1fr; background: var(--surface); }
+.app-shell { height: 100%; display: grid; grid-template: 52px auto 1fr minmax(28px, auto) / minmax(0, 1fr); background: var(--surface); }
 .platform-darwin .titlebar { padding: 0 20px 0 80px; }
 .titlebar { grid-column: 1; grid-row: 1; display: flex; align-items: center; gap: 0; border-bottom: 1px solid var(--line); -webkit-app-region: drag; padding: 0 140px 0 20px; }
 .wordmark { display: flex; align-items: baseline; gap: 0; font: italic 300 20px var(--serif); letter-spacing: .01em; color: var(--ink); -webkit-app-region: no-drag; cursor: default; }
@@ -85,7 +85,9 @@ main { grid-column: 1; grid-row: 3; min-width: 0; min-height: 0; }
 .bracket-phrase { color: var(--muted); font: 500 15px var(--sans); letter-spacing: .02em; margin-left: 14px; }
 
 /* Global status bar */
-.app-statusbar { grid-column: 1; grid-row: 4; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-top: 1px solid var(--line); color: var(--quiet); font: 400 11px var(--mono); }
+.app-statusbar { grid-column: 1; grid-row: 4; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 4px 20px; border-top: 1px solid var(--line); color: var(--quiet); font: 400 11px var(--mono); }
+.statusbar-retune { display: flex; flex-wrap: wrap; gap: 2px 12px; color: var(--ink); }
+.statusbar-retune:empty { position: absolute; }
 .statusbar-tagline { color: var(--quiet); }
 .statusbar-save { color: var(--muted); }
 
@@ -232,7 +234,7 @@ kbd { border: 1px solid var(--line); color: var(--muted); background: transparen
 .process-heading { margin: 0; font: 500 clamp(24px, 3vw, 40px) var(--sans); line-height: 1; white-space: nowrap; }
 .process-clip-label { color: var(--muted); font: 400 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .process-progress-label { margin-left: auto; color: var(--quiet); font: 500 10px "Inter Variable", "Inter", sans-serif; letter-spacing: .08em; white-space: nowrap; }
-.process-header-export { -webkit-app-region: no-drag; padding: 6px 14px; }
+.process-header-export { flex: none; -webkit-app-region: no-drag; padding: 6px 14px; }
 .recipe-panel { min-height: 0; overflow: auto; padding: 20px clamp(18px, 2.5vw, 36px) 42px; }
 .recipe-title { display: flex; justify-content: space-between; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 14px; }
 .recipe-title > div:first-child { overflow: hidden; }
@@ -347,7 +349,7 @@ details.evidence-span .guidance-cards { grid-template-columns: minmax(0, 1fr); g
 .tune-strip { display: flex; align-items: center; gap: 16px; margin-top: 18px; padding: 14px 16px; border: 1px solid var(--accent-dim); background: var(--panel); }
 .tune-strip-copy { min-width: 0; flex: 1; }
 .tune-strip-copy span { display: block; color: var(--accent); font: 800 9px "Inter Variable", "Inter", sans-serif; letter-spacing: .12em; }
-.tune-strip-copy b { display: block; margin-top: 6px; font: 500 12px "Inter Variable", "Inter", sans-serif; }
+.tune-strip-copy b { display: block; overflow-wrap: anywhere; margin-top: 6px; font: 500 12px "Inter Variable", "Inter", sans-serif; }
 .tune-strip-copy small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .tune-cta { flex: none; padding: 12px 18px; font-weight: 700; border-color: var(--accent); color: var(--accent); }
 .tune-cta:not(:disabled):hover { background: var(--surface); }
@@ -366,7 +368,7 @@ details.evidence-span .guidance-cards { grid-template-columns: minmax(0, 1fr); g
 .export-progress > strong { align-self: center; color: var(--accent); font: 400 18px var(--mono); }
 .progress-track { grid-column: 1 / -1; height: 3px; overflow: hidden; background: var(--line); }
 .progress-track i { display: block; height: 100%; background: var(--accent); transition: width .25s linear; }
-.export-row { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.export-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 .export-row > div { margin-right: auto; color: var(--muted); font: 400 11px var(--mono); }
 .export-row button { padding: 10px 16px; }
 .export-row button:disabled, .export-location button:disabled { opacity: .45; cursor: default; }
