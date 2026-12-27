@@ -564,6 +564,13 @@ else void app.whenReady().then(async () => {
       return null;
     }
   });
+  // Reveal an exported clip; only existing video files, so the renderer can't open arbitrary paths.
+  ipcMain.handle('file:show', async (_event, filePath: string) => {
+    const resolved = path.resolve(filePath);
+    if (!['.mp4', '.mov'].includes(path.extname(resolved).toLowerCase())) throw new Error('Only exported clips can be shown.');
+    await access(resolved);
+    shell.showItemInFolder(resolved);
+  });
   ipcMain.handle('previewTune', async (_event, request: ExportRequest, settings) => {
     const prefs = await loadPreferences();
     const safeRequest = request.exportRoot ? request : { ...request, exportRoot: prefs.exportPath };
