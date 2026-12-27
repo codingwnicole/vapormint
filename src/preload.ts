@@ -17,6 +17,7 @@ const api: DesktopApi = {
   chooseLocation: (kind, current) => ipcRenderer.invoke('location:choose', kind, current),
   exportClip: (request: ExportRequest) => ipcRenderer.invoke('export:start', request),
   readReceipt: (receiptPath: string) => ipcRenderer.invoke('receipt:read', receiptPath),
+  showInFolder: (filePath: string) => ipcRenderer.invoke('file:show', filePath),
   tunePreview: (request: ExportRequest, settings: PreviewSettings) => ipcRenderer.invoke('previewTune', request, settings),
   renderStill: (request: ExportRequest, time: number) => ipcRenderer.invoke('still:render', request, time),
   onPreviewTuneProgress: (callback: (prog: { percent: number; message: string }) => void) => {

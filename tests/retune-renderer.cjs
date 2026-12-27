@@ -72,6 +72,10 @@ async function exerciseRenderer() {
   retune.click();
   await until(() => document.querySelector('.process-clip-item .clip-status')?.textContent === 'SELF-TUNING\u2026');
   document.querySelectorAll('.process-clip-item')[1].click();
+  const waiting = {
+    message: document.querySelector('[role="status"]#retune-export-status')?.textContent,
+    buttons: [...document.querySelectorAll('.process-header-export, .export-row button.primary')].map((item) => [item.textContent, item.disabled]),
+  };
   const message = await until(() => {
     const element = document.querySelector('.tune-strip-copy b');
     return element?.textContent.includes(title) && element;
@@ -85,7 +89,7 @@ async function exerciseRenderer() {
   }
   if (!pending.length) await until(() => document.querySelector('.export-row')?.textContent.includes('Re-tuned 3 unfinished clips'));
   return {
-    calls, titleFits, remaining: pending.length,
+    calls, titleFits, remaining: pending.length, waiting, resumed: !document.querySelector('.process-header-export').disabled && !document.querySelector('#retune-export-status'),
     statuses: [...document.querySelectorAll('.process-clip-item .clip-status')].map((item) => item.textContent),
   };
 }
@@ -114,7 +118,8 @@ async function run() {
     await win.loadURL(server.resolvedUrls.local[0] + 'retune-fixture');
     const result = await win.webContents.executeJavaScript('(' + exerciseRenderer + ')()');
     assert.deepEqual(result, {
-      calls: ['first', 'second', 'third'], titleFits: true, remaining: 0,
+      calls: ['first', 'second', 'third'], titleFits: true, remaining: 0, resumed: true,
+      waiting: { message: 'Still tuning clips. You can export when this batch finishes.', buttons: [['Export after tuning', true], ['Export after tuning', true]] },
       statuses: ['AUTO-TUNED', 'AUTO-TUNED', 'AUTO-TUNED'],
     });
     console.log('Retune renderer regression passed');
