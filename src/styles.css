@@ -625,6 +625,9 @@ input[type="checkbox"].switch:disabled { opacity: .5; }
 .location-row { display: flex; gap: 8px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .help-dialog { width: min(600px, 100%); }
+.delete-dialog { width: min(480px, 100%); }
+.danger-btn { display: inline-flex; align-items: center; min-height: var(--ctl); padding: 0 16px; border: 1px solid rgba(255, 154, 133, .6); border-radius: var(--r-sm); background: rgba(255, 154, 133, .14); color: var(--danger); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.danger-btn:hover { background: rgba(255, 154, 133, .24); }
 .receipt-modal { width: min(720px, 100%); }
 .receipt-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .receipt-head h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

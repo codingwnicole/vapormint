@@ -251,18 +251,8 @@ async function renameProject(id: string, name: string) {
 
 async function deleteProject(id: string) {
   const preferences = await loadPreferences();
-  const project = await loadProject(id, preferences);
-  const confirmation = await dialog.showMessageBox(mainWindow!, {
-    type: 'warning',
-    title: 'Delete project?',
-    message: `Delete “${project.name}” from the Vapormint library?`,
-    detail: 'The session, cached thumbnails, and playback copies will be removed. Original source videos and finished exports will not be deleted.',
-    buttons: ['Delete project', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  if (confirmation.response !== 0) return null;
+  // The renderer asks first in its own confirm dialog; this still fails for a project that can't be read.
+  await loadProject(id, preferences);
   const library = path.resolve(preferences.libraryPath);
   const target = path.resolve(library, id);
   if (path.dirname(target).toLowerCase() !== library.toLowerCase()) throw new Error('The selected project path is invalid and was not deleted.');

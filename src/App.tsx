@@ -187,6 +187,7 @@ export default function App() {
   const [taskKind, setTaskKind] = useState<'download' | 'import'>();
   const [downloadSetup, setDownloadSetup] = useState<{ url: string; name: string; downloadPath: string; exportPath: string; browser: DownloadBrowser; projectId?: string }>();
   const [projectDialog, setProjectDialog] = useState<{ mode: 'create' | 'rename'; id?: string; name: string }>();
+  const [deleteDialog, setDeleteDialog] = useState<{ id: string; name: string }>();
   const [showWelcome, setShowWelcome] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [welcomeStep, setWelcomeStep] = useState(0);
@@ -763,7 +764,7 @@ export default function App() {
     else if (dialog.id) await renameProject(dialog.id, dialog.name.trim());
   };
 
-  const modalKey = showWelcome ? 'welcome' : showHelp ? 'help' : downloadSetup ? 'download' : projectDialog ? 'project' : undefined;
+  const modalKey = showWelcome ? 'welcome' : showHelp ? 'help' : downloadSetup ? 'download' : projectDialog ? 'project' : deleteDialog ? 'delete' : undefined;
 
   useEffect(() => {
     if (!modalKey) return;
@@ -774,6 +775,7 @@ export default function App() {
         if (showWelcome) closeWelcome();
         else if (showHelp) setShowHelp(false);
         else if (downloadSetup) setDownloadSetup(undefined);
+        else if (deleteDialog) setDeleteDialog(undefined);
         else setProjectDialog(undefined);
         return;
       }
@@ -813,7 +815,7 @@ export default function App() {
 
     <main id="main-content" aria-hidden={modalOpen} inert={modalOpen ? true : undefined}>
       <ScreenBoundary resetKey={view} onHome={() => setView('home')}>
-      {view === 'home' && <Home session={session} projects={projects} busy={busy} onOpenProject={openProject} onRenameProject={(id) => { const project = projects.find((item) => item.id === id); setProjectDialog({ mode: 'rename', id, name: project?.name ?? 'Untitled Vapormint' }); }} onDeleteProject={deleteProject} onNewProject={newProject} onImport={() => importVideos('files')} onSeason={() => importVideos('season')} onWatch={() => importVideos('watch')} onDownload={prepareDownload} onOpenSource={(id) => { setSession({ ...session, activeSourceId: id }); setView('find'); }} />}
+      {view === 'home' && <Home session={session} projects={projects} busy={busy} onOpenProject={openProject} onRenameProject={(id) => { const project = projects.find((item) => item.id === id); setProjectDialog({ mode: 'rename', id, name: project?.name ?? 'Untitled Vapormint' }); }} onDeleteProject={(id) => setDeleteDialog({ id, name: projects.find((item) => item.id === id)?.name ?? 'this project' })} onNewProject={newProject} onImport={() => importVideos('files')} onSeason={() => importVideos('season')} onWatch={() => importVideos('watch')} onDownload={prepareDownload} onOpenSource={(id) => { setSession({ ...session, activeSourceId: id }); setView('find'); }} />}
       {view === 'find' && <FindMoments
         session={session} activeSource={activeSource} video={video} playhead={playhead} markIn={markIn} markOut={markOut}
         speed={speed} muted={muted} queueCollapsed={queueCollapsed} queueFilter={queueFilter} density={appearance.findDensity} onImport={() => importVideos('files')} onSeek={seek} scrubbing={scrubbing}
@@ -861,6 +863,13 @@ export default function App() {
         <label className="field"><span>Project name</span><input autoFocus maxLength={100} value={projectDialog.name} onChange={(event) => setProjectDialog({ ...projectDialog, name: event.target.value })} /></label>
         <div className="dialog-actions"><button type="button" className="ghost" onClick={() => setProjectDialog(undefined)}>Cancel</button><button className="primary" disabled={!projectDialog.name.trim()} title={projectDialog.name.trim() ? undefined : 'Type a name first.'}>{projectDialog.mode === 'create' ? 'Create project' : 'Save name'}</button></div>
       </form>
+    </div>}
+    {deleteDialog && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDeleteDialog(undefined); }}>
+      <section ref={(node) => { modal.current = node; }} className="dialog project-dialog delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-body">
+        <h2 id="delete-dialog-title">Delete project “{deleteDialog.name}”?</h2>
+        <p id="delete-dialog-body">Its session, cached thumbnails and playback copies are removed from the Vapormint library. Original source videos and finished exports are not deleted.</p>
+        <div className="dialog-actions"><button className="ghost" autoFocus onClick={() => setDeleteDialog(undefined)}>Cancel</button><button className="danger-btn" onClick={() => { const { id } = deleteDialog; setDeleteDialog(undefined); void deleteProject(id); }}>Delete project</button></div>
+      </section>
     </div>}
     {showHelp && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowHelp(false); }}>
       <section ref={(node) => { modal.current = node; }} className="dialog help-dialog" role="dialog" aria-modal="true" aria-labelledby="help-title">
