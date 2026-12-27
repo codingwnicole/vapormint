@@ -495,7 +495,10 @@ input[type="checkbox"].switch:disabled { opacity: .5; }
 .time-readout b { color: var(--ink); font-weight: 400; }
 .transport-note { color: var(--ink3); font-size: 12px; }
 
-.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; margin-top: 16px; }
+/* Both columns always end on the same line: the last card in each column grows to the row height. */
+.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; margin-top: 16px; }
+.settings-col > .card:last-child { flex: 1 0 auto; }
+.export-card .export-row { margin-top: auto; }
 .settings-page .settings-grid { margin-top: 0; }
 .settings-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 16px 18px; }
