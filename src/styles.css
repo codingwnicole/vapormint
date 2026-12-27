@@ -521,7 +521,7 @@ input:checked + .toggle-track::after { background: var(--on-accent); transform: 
 .continue-btn { margin-left: auto; flex: none; padding: 10px 20px; }
 
 /* Recent projects reel */
-.home-recent { grid-row: 2; grid-column: 1 / -1; min-width: 0; padding: 28px clamp(24px, 4vw, 56px) 0; border-top: 1px solid var(--line); background: var(--surface); }
+.home-recent { grid-row: 2; grid-column: 1 / -1; min-width: 0; padding: 28px clamp(24px, 4vw, 56px) 32px; border-top: 1px solid var(--line); background: var(--surface); }
 .home-recent .recent-head { display: flex; align-items: baseline; gap: 0; margin-bottom: 20px; padding-bottom: 0; border-bottom: 0; }
 .home-recent .recent-head h2 { font: italic 300 clamp(24px, 3vw, 36px) var(--serif); margin: 0; line-height: 1; }
 .recent-reel { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; padding-bottom: 28px; }

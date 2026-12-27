@@ -1,5 +1,5 @@
 import { version as appVersion } from '../package.json';
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import appIcon from '../assets/icon.png';
 import {
   aspectPresets,
@@ -933,7 +933,17 @@ function Home({ session, projects, busy, onOpenProject, onRenameProject, onDelet
   const [url, setUrl] = useState('');
   const projectIndex = String(projects.findIndex((p) => p.id === session.id) + 1).padStart(2, '0');
   const fresh = !projects.length && !session.sources.length;
-  return <section className="page home-page">
+  const pageRef = useRef<HTMLElement>(null);
+  const [recentMin, setRecentMin] = useState<number>();
+  useLayoutEffect(() => {
+    const page = pageRef.current, intro = page?.querySelector('.home-intro'), reel = page?.querySelector('.recent-reel');
+    if (!page || !intro || !reel) return setRecentMin(undefined);
+    // ponytail: when Home overflows, Recent fills one screen, so the bottom stop puts its heading under the nav instead of slicing the hero text.
+    const fit = () => { const recent = reel.parentElement!, top = recent.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop, height = reel.getBoundingClientRect().bottom - recent.getBoundingClientRect().top + parseFloat(getComputedStyle(recent).paddingBottom); setRecentMin(top + height > page.clientHeight + 1 && height < page.clientHeight ? page.clientHeight : undefined); };
+    const observer = new ResizeObserver(fit); [page, intro, reel].forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [projects.length > 0]);
+  return <section ref={pageRef} className="page home-page">
     <div className="home-intro">
       <span className="eyebrow">({projectIndex} / WORKSPACE)</span>
       <h1>The cutting floor<span className="accent-dot">.</span></h1>
@@ -964,7 +974,7 @@ function Home({ session, projects, busy, onOpenProject, onRenameProject, onDelet
         {session.sources.length > 0 && <button className="ghost continue-btn" onClick={() => { const target = session.sources.find((source) => source.id === session.activeSourceId) ?? session.sources[0]; if (target) onOpenSource(target.id); }}>Continue editing &rarr;</button>}
       </div>
     </div>
-    {projects.length > 0 && <div className="home-recent">
+    {projects.length > 0 && <div className="home-recent" style={{ minHeight: recentMin }}>
       <div className="recent-head"><h2>Recent projects<span className="accent-dot">.</span></h2><span className="bracket-phrase">[ the last few cuts ]</span></div>
       <div className="recent-reel">{projects.map((project, i) => <article key={project.id} className={`reel-card ${project.id === session.id ? 'active' : ''}`}>
         <button disabled={busy} className="reel-open" onClick={() => onOpenProject(project.id)}>
