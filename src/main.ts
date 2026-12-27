@@ -11,7 +11,7 @@ import { importMacProjects } from './mac-migration';
 import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
-import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
+import { audioPeaks, capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
 import { buildReceipt, byteRange, assertPublicVideoUrl, normalizeSession, safeFileName, type DownloadBrowser, type ExportRequest, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -544,6 +544,11 @@ else void app.whenReady().then(async () => {
     sendTaskProgress({ percent: 100, message: 'Source guidance updated' });
     return analysis;
   }));
+  // Read-only: only sources of the open project, never an arbitrary path.
+  ipcMain.handle('source:waveform', async (_event, sourceId: string) => {
+    const source = activeSession?.sources.find((item) => item.id === sourceId);
+    return source && !source.missing ? audioPeaks(source.playbackPath ?? source.sourcePath).catch(() => []) : [];
+  });
   ipcMain.handle('source:download', (_event, session: StudioSession, url: string, downloadFolder?: string, browser?: DownloadBrowser) => downloadVideo(session, url, downloadFolder, browser));
   ipcMain.handle('preferences:save', (_event, preferences: StudioPreferences) => savePreferences(preferences));
   ipcMain.handle('library:change', (_event, session: StudioSession, libraryPath: string) => changeLibrary(session, libraryPath));

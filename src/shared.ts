@@ -333,6 +333,7 @@ export interface DesktopApi {
   saveSession(session: StudioSession): Promise<void>;
   importVideos(session: StudioSession, mode: 'files' | 'season' | 'watch'): Promise<{ sources: StudioSource[]; watchFolder?: string }>;
   reanalyzeSource(sourcePath: string): Promise<SourceAnalysis>;
+  sourceWaveform(sourceId: string): Promise<number[]>;
   downloadVideo(session: StudioSession, url: string, downloadFolder?: string, browser?: DownloadBrowser): Promise<StudioSource>;
   savePreferences(preferences: StudioPreferences): Promise<StudioPreferences>;
   changeLibrary(session: StudioSession, libraryPath: string): Promise<WorkspaceState | null>;

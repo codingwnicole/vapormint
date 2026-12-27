@@ -70,7 +70,7 @@ async function exerciseRenderer() {
   // Two entry attempts in the same turn, before React publishes the active clip.
   retune.click();
   retune.click();
-  await until(() => document.querySelector('.process-clip-item .clip-status')?.textContent === 'SELF-TUNING\u2026');
+  await until(() => document.querySelector('.process-clip-item .clip-status')?.textContent === 'Self-tuning\u2026');
   document.querySelectorAll('.process-clip-item')[1].click();
   const waiting = {
     message: document.querySelector('[role="status"]#retune-export-status')?.textContent,
