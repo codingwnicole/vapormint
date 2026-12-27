@@ -915,7 +915,7 @@ function Home({ session, projects, busy, onNewProject, onOpenProject, onRenamePr
         <button disabled={busy} onClick={onNewProject}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>New project</button>
         </div>
         <div className="home-link">
-          <div className="download-row"><svg className="link-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 12l4-4m-2.5-2.5L12 3a3 3 0 0 1 4.2 4.2L13.5 10m-7 0L4 12.8A3 3 0 0 0 8.2 17L10.5 14.5" /></svg><input aria-label="Public video link" placeholder="Paste a public video link" disabled={busy} value={url} onChange={(event) => setUrl(event.target.value)} /><button className="ghost download-go" disabled={busy || !url.trim()} onClick={() => { if (onDownload(url.trim())) setUrl(''); }}>&rarr;</button></div>
+          <div className="download-row"><svg className="link-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M8 12l4-4m-2.5-2.5L12 3a3 3 0 0 1 4.2 4.2L13.5 10m-7 0L4 12.8A3 3 0 0 0 8.2 17L10.5 14.5" /></svg><input type="url" spellCheck={false} aria-label="Public video link" placeholder="Paste a public video link" disabled={busy} value={url} onChange={(event) => setUrl(event.target.value)} /><button className="ghost download-go" disabled={busy || !url.trim()} onClick={() => { if (onDownload(url.trim())) setUrl(''); }}>&rarr;</button></div>
         </div>
       </details>
     </div>
@@ -987,7 +987,7 @@ function FindMoments(props: FindProps) {
   const { session, activeSource, video, playhead, markIn, markOut, speed, muted, queueCollapsed, queueFilter } = props;
   const workspace = useRef<HTMLElement>(null);
   useEffect(() => { workspace.current?.focus(); }, [activeSource?.id]);
-  if (!activeSource) return <EmptyPage title="Add a video to find moments" action="Add video files" onAction={props.onImport} />;
+  if (!activeSource) return <EmptyPage title="No videos in this project yet" body="Add an episode or video file, then mark the moments you want to keep." action="Add video files" onAction={props.onImport} />;
   const duration = activeSource.sourceAnalysis.duration;
   const frameDuration = 1 / (activeSource.sourceAnalysis.fps || 30);
   const reviewClip = props.selectedClip?.sourceId === activeSource.id ? props.selectedClip : undefined;
@@ -1147,7 +1147,7 @@ function ProcessClips(props: ProcessProps) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  if (!props.clip || !props.source) return <EmptyPage title="The queue is empty" action="Find moments first" onAction={props.onFind} />;
+  if (!props.clip || !props.source) return <EmptyPage title="No clips to process yet" body="Clips show up here once you mark a moment on Find moments." action="Find moments" onAction={props.onFind} />;
   const { clip, source } = props;
   const exportDisabled = props.exporting || props.tuning || props.retuning;
   const exportLabel = props.retuning ? 'Export after tuning' : props.exporting ? 'Exporting…' : props.tuning ? 'Getting settings ready…' : 'Export clip →';
@@ -1446,8 +1446,8 @@ function InfoTip({ children }: React.PropsWithChildren) {
   return <p className="info-tip"><span aria-hidden="true">ⓘ</span>{children}</p>;
 }
 
-function EmptyPage({ title, action, onAction }: { title: string; action: string; onAction?(): void }) {
-  return <section className="empty-page"><div className="empty-symbol">◇</div><h1>{title}</h1><p>Import a source and mark the moments you want to keep.</p>{onAction && <button className="primary" onClick={onAction}>{action}</button>}</section>;
+function EmptyPage({ title, body, action, onAction }: { title: string; body: string; action: string; onAction?(): void }) {
+  return <section className="empty-page"><div className="empty-symbol" aria-hidden="true">◇</div><h1>{title}</h1><p>{body}</p>{onAction && <button className="primary" onClick={onAction}>{action}</button>}</section>;
 }
 
 
