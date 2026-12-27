@@ -120,6 +120,8 @@ export default function App() {
   const [exportStartedAt, setExportStartedAt] = useState<number>();
   // The clip self-tune is working on (background queue or Re-tune); one at a time keeps low-RAM PCs responsive.
   const [tuningClipId, setTuningClipId] = useState<string>();
+  const tuneOwner = useRef<'clip' | 'batch' | undefined>(undefined);
+  const [retuning, setRetuning] = useState(false);
   const tuneAttempted = useRef(new Set<string>());
   const [tuneStatus, setTuneStatus] = useState('');
   const [tuneResults, setTuneResults] = useState<Record<string, { converged: boolean; rounds: number; fixes: string[] }>>({});
@@ -146,7 +148,7 @@ export default function App() {
   const loaded = useRef(false);
   const exportElapsed = useElapsed(exportStartedAt);
   const taskElapsed = useElapsed(taskStartedAt);
-  const busy = Boolean(exportStartedAt || taskStartedAt);
+  const busy = Boolean(exportStartedAt || taskStartedAt || retuning);
   sessionRef.current = session;
 
   const reportError = useCallback((error: unknown) => {
@@ -471,11 +473,24 @@ export default function App() {
   // Each clip gets its own self-tune, measured on its own preview. Nothing is copied between clips,
   // so framing and crop are never carried over. One clip at a time: tuneClip is the only tuner.
   const retuneUnfinished = async () => {
-    if (!session) return;
+    if (!session || busy || tuneOwner.current) return;
     const ids = session.clips.filter((clip) => !clip.completed).map((clip) => clip.id);
     if (!ids.length) return;
-    for (const id of ids) await tuneClip(id, false);
-    setStatus(`Re-tuned ${ids.length} unfinished clip${ids.length === 1 ? '' : 's'}`);
+    tuneOwner.current = 'batch';
+    setRetuning(true);
+    try {
+      let tuned = 0;
+      for (const id of ids) {
+        if (sessionRef.current?.id !== session.id) return;
+        if (await tuneClip(id, false, true)) tuned += 1;
+      }
+      if (sessionRef.current?.id === session.id) {
+        setStatus(`Re-tuned ${tuned === ids.length ? tuned : `${tuned} of ${ids.length}`} unfinished clip${ids.length === 1 ? '' : 's'}`);
+      }
+    } finally {
+      tuneOwner.current = undefined;
+      setRetuning(false);
+    }
   };
 
   const removeClip = (clipId: string) => {
@@ -526,7 +541,7 @@ export default function App() {
   });
 
   const exportSelected = async () => {
-    if (!selectedClip || !preferences || !session || busy) return;
+    if (!selectedClip || !preferences || !session || busy || tuneOwner.current === 'batch') return;
     const source = session?.sources.find((item) => item.id === selectedClip.sourceId);
     if (!source) return setStatus('The source for this clip is unavailable.');
     if (tuningClipId) await window.cuttingFloor.cancelTune(); // untuned clips export with the brain recipe
@@ -557,12 +572,14 @@ export default function App() {
     } finally { setExportStartedAt(undefined); }
   };
 
-  const tuneClip = async (clipId: string, manual: boolean) => {
-    const target = sessionRef.current?.clips.find((clip) => clip.id === clipId);
-    if (!target || !preferences || !session || busy || tuningClipId) return;
-    const projectId = session.id;
-    const source = session.sources.find((item) => item.id === target.sourceId);
-    if (!source) { if (manual) setStatus('The source for this clip is unavailable.'); return; }
+  const tuneClip = async (clipId: string, manual: boolean, batch = false) => {
+    const project = sessionRef.current;
+    const target = project?.clips.find((clip) => clip.id === clipId);
+    if (!target || !preferences || !project || busy || (!batch && tuneOwner.current)) return false;
+    const projectId = project.id;
+    const source = project.sources.find((item) => item.id === target.sourceId);
+    if (!source || source.missing) { if (manual) setStatus('The source for this clip is unavailable.'); return false; }
+    if (!batch) tuneOwner.current = 'clip';
     tuneAttempted.current.add(clipId);
     const initialEvidence = { combPixels: source.sourceAnalysis.combPixels ?? 0, distinctLumaLevels: source.sourceAnalysis.distinctLumaLevels ?? 256, neighborDiff: source.sourceAnalysis.noise ?? 0 };
     // Strengths use the recipe as it is when tuning finishes (the size may change mid-tune).
@@ -575,10 +592,10 @@ export default function App() {
       const renderAndAnalyze = async (settings: PreviewSettings) => {
         round += 1;
         setTuneStatus(`Round ${round} · rendering preview`);
-        return window.cuttingFloor.tunePreview({ source, clip: target, projectName: session.name, exportRoot: exportRootOverride ?? session.exportPath ?? preferences.exportPath }, settings);
+        return window.cuttingFloor.tunePreview({ source, clip: target, projectName: project.name, exportRoot: exportRootOverride ?? project.exportPath ?? preferences.exportPath }, settings);
       };
       const result = await runPreviewLoop(previewSettingsForEvidence(initialEvidence), 5, renderAndAnalyze);
-      if (sessionRef.current?.id !== projectId) return;
+      if (!sessionRef.current?.clips.some((clip) => clip.id === clipId) || sessionRef.current.id !== projectId) return false;
       const patch = previewSettingsToRecipePatch(result.settings, brainNow());
       updateRecipe(patch, clipId);
       updateClip(clipId, { selfTuned: patch });
@@ -594,30 +611,34 @@ export default function App() {
       setTuneStatus(result.converged ? `Converged after ${result.rounds.length} round${result.rounds.length === 1 ? '' : 's'}` : `Stopped after ${result.rounds.length} rounds (no further improvement)`);
       if (manual) setStatus(fixes.length ? `Self-tune set: ${fixes.join(', ')}. Ready to export.` : 'Self-tune found nothing to add. Ready to export.');
     } catch (error) {
-      if (isAbort(error)) setTuneStatus('Self-tune cancelled');
-      else {
-        // Never leave the clip unprocessed: fall back to the source scan's recipe.
-        const patch = previewSettingsToRecipePatch(previewSettingsForEvidence(initialEvidence), brainNow());
-        updateRecipe(patch, clipId);
-        updateClip(clipId, { selfTuned: patch });
-        if (manual) reportError(`Self-tune couldn't render a preview, so the recipe was set from the source scan instead. ${errorMessage(error)}`);
-        else console.warn('[self-tune] preview failed; used the source-scan recipe', error);
-      }
-    } finally { stop(); setTuningClipId(undefined); setTuneStatus(''); }
+      if (isAbort(error) || sessionRef.current?.id !== projectId || !sessionRef.current.clips.some((clip) => clip.id === clipId)) return false;
+      // Never leave the clip unprocessed: fall back to the source scan's recipe.
+      const patch = previewSettingsToRecipePatch(previewSettingsForEvidence(initialEvidence), brainNow());
+      updateRecipe(patch, clipId);
+      updateClip(clipId, { selfTuned: patch });
+      if (manual) reportError(`Self-tune couldn't render a preview, so the recipe was set from the source scan instead. ${errorMessage(error)}`);
+      else console.warn('[self-tune] preview failed; used the source-scan recipe', error);
+    } finally {
+      stop();
+      if (!batch) tuneOwner.current = undefined;
+      setTuningClipId(undefined);
+      setTuneStatus('');
+    }
+    return true;
   };
 
   // Background self-tune: every untouched clip gets tuned as soon as it lands in the queue, one at a
   // time, the selected clip first, paused while an export or import runs. Size picked later is
   // handled by updateRecipe (self-tuned sharpen follows the size).
   useEffect(() => {
-    if (!session || !preferences || busy || tuningClipId) return;
+    if (!session || !preferences || busy || tuneOwner.current) return;
     const candidates = session.clips.filter((clip) => untouched(clip) && !tuneAttempted.current.has(clip.id) && session.sources.some((item) => item.id === clip.sourceId && !item.missing));
     const next = candidates.find((clip) => clip.id === selectedClipId) ?? candidates[0];
     if (next) void tuneClip(next.id, false);
   }, [session?.clips, busy, tuningClipId, selectedClipId, preferences]);
 
   const exportAll = async () => {
-    if (!session || !preferences || busy) return;
+    if (!session || !preferences || busy || tuneOwner.current === 'batch') return;
     if (tuningClipId) await window.cuttingFloor.cancelTune();
     const readyClips = ensureBrain(session.clips.filter((clip) => !clip.completed));
     if (!readyClips.length) return;
@@ -1206,7 +1227,7 @@ function ProcessClips(props: ProcessProps) {
       {!props.expertMode && props.tuning && <p className="clip-guide" role="status">Preparing automatic settings. You can export when this finishes.</p>}
       {props.tuning && <div className="export-progress active" aria-busy="true" aria-live="polite"><div className="progress-copy"><span>SELF-TUNE PREVIEW · AUTO</span><b>{props.tuneStatus || 'Tuning…'}</b><small>Measuring a short preview each round</small></div></div>}
       <div className="tune-strip" role="group" aria-label="Self-tune preview">
-        <div className="tune-strip-copy"><span>SELF-TUNE PREVIEW</span><b>{props.clip?.preserveImportedRecipe || props.clip?.completed ? 'Your saved recipe is kept. Press Re-tune to let self-tune redo it.' : props.tuneResult ? "Done — here's what it set" : props.tuning ? 'Self-tuning this clip now…' : props.tuningClipId ? `Waiting: self-tune is busy on “${props.session.clips.find((item) => item.id === props.tuningClipId)?.name ?? 'another clip'}”` : 'Runs automatically in the background'}</b><small>Every new clip is tuned in the background while you keep clipping. Picking a size adjusts it automatically.</small></div>
+        <div className="tune-strip-copy"><span>SELF-TUNE PREVIEW</span><b>{props.clip?.preserveImportedRecipe || props.clip?.completed ? 'Your saved recipe is kept. Press Re-tune to let self-tune redo it.' : props.tuning ? 'Self-tuning this clip now…' : props.tuneResult ? "Done — here's what it set" : props.tuningClipId ? `Waiting: self-tune is busy on “${props.session.clips.find((item) => item.id === props.tuningClipId)?.name ?? 'another clip'}”` : 'Runs automatically in the background'}</b><small>Every new clip is tuned in the background while you keep clipping. Picking a size adjusts it automatically.</small></div>
         <button className="tune-cta ghost" disabled={Boolean(props.tuningClipId) || props.exporting || props.busy} title={props.tuningClipId && !props.tuning ? 'Waiting for self-tune to finish another clip.' : 'Redo self-tune for this clip: renders short previews, re-measures each round, and replaces its denoise, sharpen, deinterlace, and deband.'} onClick={props.onTune}>{props.tuning ? 'Tuning…' : '↻ Re-tune this clip'}</button>
       </div>
       {props.tuneResult && !props.tuning && <div className={`tune-result ${props.tuneResult.fixes.length ? 'applied' : 'clean'}`} role="status">{props.tuneResult.fixes.length ? <>✓ <b>Self-tune set this recipe</b> ({props.tuneResult.rounds} round{props.tuneResult.rounds === 1 ? '' : 's'}):<ul>{props.tuneResult.fixes.map((fix) => <li key={fix}><b>{fix}{fix === 'denoise' || fix === 'sharpen' ? ` ${recipe[`${fix}Strength`].toFixed(2)}` : ''}</b> · {fixWhy[fix] ?? ''}</li>)}</ul>Ready to export, or change anything below.</> : <><b>Self-tune:</b> the preview looked clean, so nothing was added. Ready to export.</>}</div>}
@@ -1248,7 +1269,7 @@ function ProcessClips(props: ProcessProps) {
       {(clipProgress || props.exporting) && <div className={`export-progress ${props.exporting ? 'active' : ''}`} aria-busy={props.exporting} aria-live="polite"><div className="progress-copy"><span>EXPORT PROGRESS</span><b>{clipProgress?.message ?? 'Preparing export'}</b><small>{props.exporting ? `Active · ${elapsed} elapsed` : clipProgress?.percent === 100 ? `Completed in ${elapsed}` : 'Stopped'}</small></div><strong>{Math.round(clipProgress?.percent ?? 0)}%</strong><div className="progress-track" role="progressbar" aria-label="Clip export progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(clipProgress?.percent ?? 0)}><i style={{ width: `${clipProgress?.percent ?? 0}%` }} /></div></div>}
       {props.missingTools.length > 0 && <p className="clip-guide" role="alert">Export needs these tools, and they are missing: {props.missingTools.join(', ')}. Open Settings → About to see what is missing.</p>}
       {!clip.completed && !clip.selfTuned && !clip.preserveImportedRecipe && !props.tuning && <p className="clip-guide" role="alert"><b>No settings applied yet.</b> Self-tune hasn't run on this clip, so export would use the default recipe. Press “Re-tune this clip” first, or export anyway.</p>}
-      <div className="export-row"><div><span className={`status-dot ${props.exporting ? 'working' : ''}`} />{props.status}</div>{props.exporting && <button className="ghost" onClick={props.onCancel}>Stop safely</button>}{clip.completed && clip.receiptPath && <button className="ghost" disabled={receiptLoading} title="Open the details for this export: settings, video info, and file locations." onClick={() => openReceipt(clip.receiptPath as string)}>{receiptLoading ? 'Loading…' : 'Export details'}</button>}<button className="primary" disabled={props.exporting || props.tuning} title={props.tuning ? 'Self-tune is still adjusting this recipe.' : undefined} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Getting settings ready…' : 'Export clip →'}</button></div>
+      <div className="export-row"><div><span className={`status-dot ${props.exporting ? 'working' : ''}`} />{props.status}</div>{props.exporting && <button className="ghost" onClick={props.onCancel}>Stop safely</button>}{clip.completed && clip.receiptPath && <button className="ghost" disabled={receiptLoading} title="Open the details for this export: settings, video info, and file locations." onClick={() => openReceipt(clip.receiptPath as string)}>{receiptLoading ? 'Loading…' : 'Export details'}</button>}<button className="primary" disabled={props.exporting || props.tuning || props.busy} title={props.tuning ? 'Self-tune is still adjusting this recipe.' : undefined} onClick={props.onExport}>{props.exporting ? 'Exporting…' : props.tuning ? 'Getting settings ready…' : 'Export clip →'}</button></div>
       </div>
     </div>
     <aside className={`process-list ${queueCollapsed ? 'collapsed' : ''}`}><button className="process-queue-head" title={queueCollapsed ? 'Show project clips' : 'Hide project clips'} onClick={() => setQueueCollapsed((value) => !value)}><span><b>Project clips</b><small>{props.session.clips.length} clips · {completedCount} exported</small></span><i>{queueCollapsed ? '›' : '‹'}</i></button>{!queueCollapsed && <><div className="process-filter-tabs" role="tablist">{(['all', 'ready', 'exported'] as const).map((tab) => <button key={tab} role="tab" aria-selected={processFilter === tab} onClick={() => setProcessFilter(tab)}>{tab === 'all' ? `All (${totalCount})` : tab === 'ready' ? `To export (${totalCount - completedCount})` : `Exported (${completedCount})`}</button>)}</div>
