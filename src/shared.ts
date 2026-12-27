@@ -339,6 +339,7 @@ export interface DesktopApi {
   chooseLocation(kind: 'libraryPath' | 'downloadPath' | 'exportPath', current: string): Promise<string | null>;
   exportClip: (request: ExportRequest) => Promise<SessionClip>;
   readReceipt: (receiptPath: string) => Promise<RenderReceipt | null>;
+  showInFolder: (filePath: string) => Promise<void>;
   tunePreview: (request: ExportRequest, settings: PreviewSettings) => Promise<PixelEvidence>;
   /** One processed frame at `time` through the real recipe; resolves to a local-media URL. */
   renderStill: (request: ExportRequest, time: number) => Promise<string>;

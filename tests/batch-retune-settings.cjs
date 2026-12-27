@@ -83,7 +83,7 @@ async function exerciseRenderer() {
   await until(() => document.querySelector('.export-row')?.textContent.includes('Re-tuned 2 unfinished clips'));
   await until(() => saved?.clips.every((clip) => clip.selfTuned));
   const batchCalls = calls.slice(batchStart);
-  const badges = [...document.querySelectorAll('.process-clip-item .clip-status')].map((item) => item.textContent);
+  const badges = [...document.querySelectorAll('.process-clip-item')].map((item) => `${item.querySelector('.clip-status').textContent} ${/auto-tuned/.test(item.textContent) ? 'AUTO-TUNED' : ''}`.trim());
   const beforeSelection = calls.length;
   select(1);
   await until(() => document.querySelectorAll('.process-clip-item')[1].classList.contains('active'));
@@ -181,7 +181,7 @@ async function run() {
     assert.equal(result.baselineMissing, true);
     assert.match(result.single, /Self-tune set this recipe/);
     assert.deepEqual(result.batchCalls, ['first', 'second']);
-    assert.deepEqual(result.badges, ['AUTO-TUNED', 'AUTO-TUNED']);
+    assert.deepEqual(result.badges, ['TO EXPORT AUTO-TUNED', 'TO EXPORT AUTO-TUNED']);
     assert.deepEqual(result.framingAfter, result.framingBefore);
     assert.equal(result.selectionCalls, 0);
     const [firstStrength, secondStrength] = result.strengths;
