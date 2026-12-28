@@ -87,6 +87,29 @@ export function capture(command: string, args: string[], signal?: AbortSignal) {
   });
 }
 
+/** Audio peaks (0-1) for the Find moments waveform. One read-only FFmpeg pass; nothing is written. */
+export async function audioPeaks(sourcePath: string, buckets = 1600): Promise<number[]> {
+  const ffmpeg = await executable('ffmpeg');
+  const child = spawnTool(ffmpeg, ['-v', 'error', '-nostdin', '-i', sourcePath, '-vn', '-ac', '1', '-ar', '1000', '-f', 's16le', '-']);
+  // ponytail: one max per 0.05 s while streaming, bucketed after; a 45 min episode is ~54k numbers.
+  const steps: number[] = [];
+  let peak = 0, count = 0, carry: Buffer | undefined;
+  child.stdout.on('data', (chunk: Buffer) => {
+    const data = carry ? Buffer.concat([carry, chunk]) : chunk;
+    const even = data.length - (data.length % 2);
+    for (let i = 0; i < even; i += 2) { peak = Math.max(peak, Math.abs(data.readInt16LE(i))); if (++count === 50) { steps.push(peak); peak = 0; count = 0; } }
+    carry = even < data.length ? data.subarray(even) : undefined;
+  });
+  child.stderr.resume();
+  const ok = await new Promise<boolean>((resolve) => { child.on('error', () => resolve(false)); child.on('close', (code) => resolve(code === 0)); });
+  if (count) steps.push(peak);
+  if (!ok || !steps.length) return [];
+  const size = steps.length / buckets;
+  const out = Array.from({ length: Math.min(buckets, steps.length) }, (_, i) => { let max = 0; for (let j = Math.floor(i * Math.max(1, size)); j < Math.floor((i + 1) * Math.max(1, size)) && j < steps.length; j++) max = Math.max(max, steps[j]); return max; });
+  const top = Math.max(1, ...out);
+  return out.map((value) => value / top);
+}
+
 async function latestYtDlp() {
   const response = await fetch('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest', { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30000) });
   if (!response.ok) throw new Error(`GitHub returned ${response.status}`);

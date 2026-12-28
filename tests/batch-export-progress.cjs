@@ -107,7 +107,7 @@ async function exerciseRenderer() {
       check(calls.at(-1) === id, 'Unexpected clip tuning order');
       pending.shift()();
     }
-    await until(() => !footer.textContent.trim() && buttons().every((item) => !item.disabled && item.textContent === 'Export clip →'));
+    await until(() => !footer.textContent.trim() && buttons().every((item) => !item.disabled && item.textContent === 'Export clip'));
   }
   failSubscription = true;
   (await until(() => button('Re-tune 3 unfinished clips'))).click();

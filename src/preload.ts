@@ -10,6 +10,7 @@ const api: DesktopApi = {
   deleteProject: (id: string) => ipcRenderer.invoke('project:delete', id),
   saveSession: (session: StudioSession) => ipcRenderer.invoke('session:save', session),
   importVideos: (session, mode) => ipcRenderer.invoke('source:import', session, mode),
+  sourceWaveform: (sourceId) => ipcRenderer.invoke('source:waveform', sourceId),
   reanalyzeSource: (sourcePath) => ipcRenderer.invoke('source:reanalyze', sourcePath),
   downloadVideo: (session, url, downloadFolder, browser) => ipcRenderer.invoke('source:download', session, url, downloadFolder, browser),
   savePreferences: (preferences: StudioPreferences) => ipcRenderer.invoke('preferences:save', preferences),

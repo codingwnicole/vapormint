@@ -11,7 +11,7 @@ import { importMacProjects } from './mac-migration';
 import { newerVersion } from './tool-updates';
 import { findCompatibleRelease, findDmgAsset, type Release } from './update-release';
 import { tmpdir } from 'node:os';
-import { capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
+import { audioPeaks, capture, executable, checkMacToolUpdates, updateMacTool, downloadPublicVideo, getRuntimeStatus, prepareSource, probeMedia, processClip, renderStill, stopMediaProcesses, tunePreview } from './media';
 import { buildReceipt, byteRange, assertPublicVideoUrl, normalizeSession, safeFileName, type DownloadBrowser, type ExportRequest, type ProjectCard, type ReelClip, type StudioPreferences, type StudioSession, type StudioSource, type ToolVersionInfo, type UpdateInfo, type WorkspaceState } from './shared';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'local-media', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
@@ -251,18 +251,8 @@ async function renameProject(id: string, name: string) {
 
 async function deleteProject(id: string) {
   const preferences = await loadPreferences();
-  const project = await loadProject(id, preferences);
-  const confirmation = await dialog.showMessageBox(mainWindow!, {
-    type: 'warning',
-    title: 'Delete project?',
-    message: `Delete “${project.name}” from the Vapormint library?`,
-    detail: 'The session, cached thumbnails, and playback copies will be removed. Original source videos and finished exports will not be deleted.',
-    buttons: ['Delete project', 'Cancel'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  if (confirmation.response !== 0) return null;
+  // The renderer asks first in its own confirm dialog; this still fails for a project that can't be read.
+  await loadProject(id, preferences);
   const library = path.resolve(preferences.libraryPath);
   const target = path.resolve(library, id);
   if (path.dirname(target).toLowerCase() !== library.toLowerCase()) throw new Error('The selected project path is invalid and was not deleted.');
@@ -544,6 +534,11 @@ else void app.whenReady().then(async () => {
     sendTaskProgress({ percent: 100, message: 'Source guidance updated' });
     return analysis;
   }));
+  // Read-only: only sources of the open project, never an arbitrary path.
+  ipcMain.handle('source:waveform', async (_event, sourceId: string) => {
+    const source = activeSession?.sources.find((item) => item.id === sourceId);
+    return source && !source.missing ? audioPeaks(source.playbackPath ?? source.sourcePath).catch(() => []) : [];
+  });
   ipcMain.handle('source:download', (_event, session: StudioSession, url: string, downloadFolder?: string, browser?: DownloadBrowser) => downloadVideo(session, url, downloadFolder, browser));
   ipcMain.handle('preferences:save', (_event, preferences: StudioPreferences) => savePreferences(preferences));
   ipcMain.handle('library:change', (_event, session: StudioSession, libraryPath: string) => changeLibrary(session, libraryPath));

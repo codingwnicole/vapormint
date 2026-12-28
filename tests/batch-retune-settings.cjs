@@ -70,7 +70,7 @@ async function exerciseRenderer() {
   const button = (label) => [...document.querySelectorAll('button')].find((item) => item.textContent === label);
   await import('/src/renderer.tsx');
   (await until(() => button('Process clips'))).click();
-  const singleButton = await until(() => button('↻ Re-tune this clip'));
+  const singleButton = await until(() => button('Re-tune this clip'));
   const card = () => document.querySelector('.tune-result');
   const select = (index) => document.querySelectorAll('.process-clip-item')[index].click();
   const read = () => card()?.textContent ?? '';
@@ -181,14 +181,14 @@ async function run() {
     assert.equal(result.baselineMissing, true);
     assert.match(result.single, /Self-tune set this recipe/);
     assert.deepEqual(result.batchCalls, ['first', 'second']);
-    assert.deepEqual(result.badges, ['TO EXPORT AUTO-TUNED', 'TO EXPORT AUTO-TUNED']);
+    assert.deepEqual(result.badges, ['To export AUTO-TUNED', 'To export AUTO-TUNED']);
     assert.deepEqual(result.framingAfter, result.framingBefore);
     assert.equal(result.selectionCalls, 0);
     const [firstStrength, secondStrength] = result.strengths;
     assert.notEqual(firstStrength, secondStrength);
-    assert.ok(result.second.includes('sharpen ' + secondStrength), 'Second batch clip should show its saved sharpening');
-    assert.ok(!result.second.includes('sharpen ' + firstStrength));
-    assert.ok(result.first.includes('sharpen ' + firstStrength));
+    assert.ok(result.second.includes('Sharpen ' + secondStrength), 'Second batch clip should show its saved sharpening');
+    assert.ok(!result.second.includes('Sharpen ' + firstStrength));
+    assert.ok(result.first.includes('Sharpen ' + firstStrength));
     assert.ok(!result.first.includes('round'), 'Fallback must not reuse the earlier single preview result');
     await win.loadURL(server.resolvedUrls.local[0] + 'retune-fixture');
     const reopened = await win.webContents.executeJavaScript('(' + reopenRenderer + ')(' + JSON.stringify(result.reopened) + ')');
