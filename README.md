@@ -9,6 +9,7 @@ Turn long videos into gif-ready clips and PNG frames.
 
 [![Latest release](https://img.shields.io/github/v/release/codingwnicole/vapormint?label=latest&style=flat-square&labelColor=12170f&color=7fb55a)](https://github.com/codingwnicole/vapormint/releases/latest)
 ![Windows, macOS and Linux](https://img.shields.io/badge/runs_on-Windows_·_macOS_·_Linux-7fb55a?style=flat-square&labelColor=12170f)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-7fb55a?style=flat-square&labelColor=12170f)](#license)
 
 [**Download**](https://github.com/codingwnicole/vapormint/releases/latest) · [Install](#install) · [How it works](#how-it-works) · [Self-tune](#self-tune) · [Shortcuts](#shortcuts) · [Build](#build-from-source)
 
@@ -197,3 +198,11 @@ Vapormint is built with Electron, React and TypeScript. The interface is in `src
 ## Thanks
 
 Vapormint stands on [VapourSynth](https://www.vapoursynth.com/), [FFmpeg](https://ffmpeg.org/), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and the people who write VapourSynth plugins. Its defaults come from the tutorials gif makers have shared over the years.
+
+## License
+
+Copyright (C) 2026 E Nicole
+
+Vapormint is free software. You can use, share and change it under the [GNU General Public License](LICENSE), version 2 or (at your option) any later version. If you share a changed version, you must share its source code under the same license. It comes with no warranty.
+
+The bundled tools keep their own licenses, listed with source links in [licenses](licenses/README.md).

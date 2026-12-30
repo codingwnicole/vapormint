@@ -13,7 +13,7 @@ const config: ForgeConfig = {
     ...(process.env.ELECTRON_ZIP_DIR ? { electronZipDir: process.env.ELECTRON_ZIP_DIR } : {}),
     executableName: 'Vapormint',
     icon: process.platform === 'darwin' ? 'assets/icon.icns' : 'assets/icon.ico',
-    extraResource: ['./runtime', './scripts', './assets'],
+    extraResource: ['./runtime', './scripts', './assets', './licenses', './LICENSE'],
   },
   makers: [new MakerSquirrel({
     name: 'Vapormint',

@@ -3,6 +3,7 @@
   "productName": "Vapormint",
   "version": "2.5.0",
   "author": "LQ",
+  "license": "GPL-2.0-or-later",
   "description": "Cross-platform desktop video sifting and VapourSynth processing studio.",
   "main": ".vite/build/main.cjs",
   "files": [
