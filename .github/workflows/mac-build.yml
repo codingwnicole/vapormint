@@ -33,6 +33,11 @@ jobs:
           echo "$RUNTIME_SHA256  $RUNNER_TEMP/old.zip" | shasum -a 256 -c
           ditto -x -k "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/old"
           mv "$RUNNER_TEMP/old/Vapormint.app/Contents/Resources/runtime/darwin-arm64" runtime/
+          # The packager can rewrite links as absolute paths to this checkout, so ship real files.
+          cd runtime/darwin-arm64/python/bin
+          rm python python3
+          cp python3.12 python
+          cp python3.12 python3
       - run: npm run make
       - name: Check the app that ships in the DMG
         run: |
@@ -41,14 +46,20 @@ jobs:
           mv out/make/*.dmg "dist/Vapormint-$version-Apple-Silicon.dmg"
           mv out/make/zip/darwin/arm64/*.zip "dist/Vapormint-$version-Apple-Silicon.zip"
           hdiutil attach "dist/Vapormint-$version-Apple-Silicon.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
-          ditto "$RUNNER_TEMP/dmg/Vapormint.app" "$RUNNER_TEMP/Vapormint.app"
+          # Copy it the way the in-app updater does, then hide the originals so nothing can lean on them.
+          node -e 'require("fs").cpSync(process.argv[1], process.argv[2], { recursive: true, verbatimSymlinks: true })' "$RUNNER_TEMP/dmg/Vapormint.app" "$RUNNER_TEMP/Vapormint.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          mv runtime "$RUNNER_TEMP/runtime-away"
+          mv out "$RUNNER_TEMP/out-away"
           cd "$RUNNER_TEMP"
+          test -z "$(find Vapormint.app -type l -lname '/*' -print | tee /dev/stderr)"
           codesign --verify --deep --strict Vapormint.app
           test "$(defaults read "$PWD/Vapormint.app/Contents/Info" CFBundleShortVersionString)" = "$version"
           tools=Vapormint.app/Contents/Resources/runtime/darwin-arm64
           "$tools/ffmpeg" -version | head -1
           "$tools/ffprobe" -version | head -1
           "$tools/yt-dlp" --version
+          "$tools/python3" -c 'import sys, numpy, vapoursynth; print(sys.executable)'
           "$tools/vspipe" --info Vapormint.app/Contents/Resources/scripts/runtime-probe.vpy -
           Vapormint.app/Contents/MacOS/Vapormint --remote-debugging-port=9333 &
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:9333/json/version
