@@ -38,7 +38,10 @@ jobs:
           rm python python3
           cp python3.12 python
           cp python3.12 python3
-      - run: npm run make
+      - run: npm run package
+      # Ad-hoc signature: without a sealed one, macOS calls the downloaded app damaged.
+      - run: codesign --force --deep --sign - out/Vapormint-darwin-arm64/Vapormint.app
+      - run: npx electron-forge make --skip-package
       - name: Check the app that ships in the DMG
         run: |
           version=$(node -p 'require("./package.json").version')
@@ -55,12 +58,21 @@ jobs:
           test -z "$(find Vapormint.app -type l -lname '/*' -print | tee /dev/stderr)"
           codesign --verify --deep --strict Vapormint.app
           test "$(defaults read "$PWD/Vapormint.app/Contents/Info" CFBundleShortVersionString)" = "$version"
+      # Separate steps, so one failed run reports on everything.
+      - name: Check the bundled tools
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}
+        run: |
           tools=Vapormint.app/Contents/Resources/runtime/darwin-arm64
           "$tools/ffmpeg" -version | head -1
           "$tools/ffprobe" -version | head -1
           "$tools/yt-dlp" --version
           "$tools/python3" -c 'import sys, numpy, vapoursynth; print(sys.executable)'
           "$tools/vspipe" --info Vapormint.app/Contents/Resources/scripts/runtime-probe.vpy -
+      - name: Check the app opens
+        if: ${{ !cancelled() }}
+        working-directory: ${{ runner.temp }}
+        run: |
           Vapormint.app/Contents/MacOS/Vapormint --remote-debugging-port=9333 &
           curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:9333/json/version
           sleep 10
