@@ -1,0 +1,65 @@
+name: Mac build
+
+# Builds the Apple Silicon DMG + ZIP on a GitHub Mac whenever the version changes.
+# Download them from the run's artifacts and attach them to the release.
+on:
+  workflow_dispatch:
+  push:
+    paths: [package.json, .github/workflows/mac-build.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      # ponytail: the video tools come from the 2.4.1 Mac app, since build-mac-runtime.sh needs the
+      # legacy app installed. Point this at a newer release if its tools ever change.
+      RUNTIME_ZIP: https://github.com/codingwnicole/vapormint/releases/download/v2.4.1/Vapormint-2.4.1-Apple-Silicon.zip
+      RUNTIME_SHA256: 276569dfd276e943dbaff81f44eff7904b6ca7720a82cbd21bdacde173fc0ac1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck && npm run check:mac
+      - name: Fetch the bundled video tools
+        run: |
+          curl -fsSL "$RUNTIME_ZIP" -o "$RUNNER_TEMP/old.zip"
+          echo "$RUNTIME_SHA256  $RUNNER_TEMP/old.zip" | shasum -a 256 -c
+          ditto -x -k "$RUNNER_TEMP/old.zip" "$RUNNER_TEMP/old"
+          mv "$RUNNER_TEMP/old/Vapormint.app/Contents/Resources/runtime/darwin-arm64" runtime/
+      - run: npm run make
+      - name: Check the app that ships in the DMG
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          mkdir dist
+          mv out/make/*.dmg "dist/Vapormint-$version-Apple-Silicon.dmg"
+          mv out/make/zip/darwin/arm64/*.zip "dist/Vapormint-$version-Apple-Silicon.zip"
+          hdiutil attach "dist/Vapormint-$version-Apple-Silicon.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          ditto "$RUNNER_TEMP/dmg/Vapormint.app" "$RUNNER_TEMP/Vapormint.app"
+          cd "$RUNNER_TEMP"
+          codesign --verify --deep --strict Vapormint.app
+          test "$(defaults read "$PWD/Vapormint.app/Contents/Info" CFBundleShortVersionString)" = "$version"
+          tools=Vapormint.app/Contents/Resources/runtime/darwin-arm64
+          "$tools/ffmpeg" -version | head -1
+          "$tools/ffprobe" -version | head -1
+          "$tools/yt-dlp" --version
+          "$tools/vspipe" --info Vapormint.app/Contents/Resources/scripts/runtime-probe.vpy -
+          Vapormint.app/Contents/MacOS/Vapormint --remote-debugging-port=9333 &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:9333/json/version
+          sleep 10
+          curl -fsS http://127.0.0.1:9333/json | tee pages.json
+          grep -q '"type": "page"' pages.json
+          screencapture -x "$GITHUB_WORKSPACE/screen.png" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-build
+          path: |
+            dist/*
+            screen.png
+          compression-level: 0

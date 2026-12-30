@@ -1,5 +1,21 @@
 # LQ’s Cutting Floor — Changelog
 
+## 2.5.0 — December 29, 2026
+
+### New look
+
+- Smoked-glass design across the whole app, with four palettes: Sage, Amber, Coral and Ice. Your earlier palette choice carries over. Reduce transparency turns the glass solid.
+- Find moments has a waveform timeline and a single transport line.
+- Settings is one page instead of tabs.
+- Small text is at least 12px everywhere.
+
+### Easier to follow
+
+- Home explains what the app makes and shows the three steps. A Help dialog lists the steps and keyboard shortcuts.
+- Process clips explains formats, sizes and self-tune, and shows where exports are saved, with an Open folder button.
+- Empty pages say what is missing and how to add it.
+- Deleting a project asks first, inside the app.
+
 ## 2.3.9 — December 6, 2026
 
 ### Faster imports
