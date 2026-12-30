@@ -703,6 +703,8 @@ const stable = findCompatibleRelease(releases, process.platform, process.arch);
   });
 
   ipcMain.handle('restart:update', () => {
+    // relaunch() reopens this exe, which on Windows is still the old app-<version> folder. Squirrel opens the new one.
+    if (process.platform === 'win32') { autoUpdater.quitAndInstall(); return; }
     app.relaunch();
     app.quit();
   });
