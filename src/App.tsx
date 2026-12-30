@@ -1618,8 +1618,8 @@ function Settings({ session, preferences, appearance, onAppearance, runtime, sav
   };
   const legalCopy = {
     privacy: ['Privacy', 'Video, project files, and browser cookies read for a download stay on this machine. Vapormint does not upload your footage.'],
-    terms: ['Terms', 'Vapormint is provided as-is for personal use. No warranty is expressed or implied.'],
-    licenses: ['Licenses', 'Vapormint uses FFmpeg (LGPL), VapourSynth (LGPL), yt-dlp (Unlicense), Electron (MIT), and React (MIT).'],
+    terms: ['Terms', 'Vapormint is free software. You can use, share and change it under the GNU General Public License, version 2 or later. If you share a changed version, you must share its source code under the same license. It comes with no warranty.'],
+    licenses: ['Licenses', 'Vapormint is under the GNU General Public License, version 2 or later. It comes with separate tools under their own licenses: FFmpeg and yt-dlp (GPL 3 or later), MVTools, MVUtensils and ZNEDI3 (GPL 2), VapourSynth and some of its plugins (LGPL), Electron and React (MIT), and other plugins, packages and fonts. The full list, license texts and source code links are in the licenses folder inside the app, and in the licenses folder at github.com/codingwnicole/vapormint.'],
   } as const;
   const allReady = tools.every(([, ok]) => ok);
   const location = (kind: 'libraryPath' | 'downloadPath' | 'exportPath', label: string, note: string) => <div className="folder-block"><div className="folder"><Icon name="folder" size={20} /><div title={preferences[kind]}><span>{label}</span><b className="mono">{preferences[kind]}</b><small>{note}</small></div></div><button className="mini-btn" onClick={() => choose(kind)}>Choose folder</button></div>;

@@ -39,6 +39,8 @@ jobs:
           cp python3.12 python
           cp python3.12 python3
       - run: npm run package
+      # The packager leaves Electron's notices beside the app, where the DMG and ZIP miss them.
+      - run: cp out/Vapormint-darwin-arm64/LICENSES.chromium.html out/Vapormint-darwin-arm64/Vapormint.app/Contents/Resources/licenses/
       # Ad-hoc signature: without a sealed one, macOS calls the downloaded app damaged.
       - run: codesign --force --deep --sign - out/Vapormint-darwin-arm64/Vapormint.app
       - run: npx electron-forge make --skip-package

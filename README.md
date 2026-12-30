@@ -197,3 +197,11 @@ Vapormint is built with Electron, React and TypeScript. The interface is in `src
 ## Thanks
 
 Vapormint stands on [VapourSynth](https://www.vapoursynth.com/), [FFmpeg](https://ffmpeg.org/), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and the people who write VapourSynth plugins. Its defaults come from the tutorials gif makers have shared over the years.
+
+## License
+
+Copyright (C) 2026 codingwnicole
+
+Vapormint is free software. You can use, share and change it under the [GNU General Public License](LICENSE), version 2 or (at your option) any later version. If you share a changed version, you must share its source code under the same license. It comes with no warranty.
+
+The bundled tools keep their own licenses, listed with source links in [licenses](licenses/README.md).
