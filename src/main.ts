@@ -684,7 +684,8 @@ const stable = findCompatibleRelease(releases, process.platform, process.arch);
         const old = `${dest}.old`;
         await rm(staged, { recursive: true, force: true });
         await rm(old, { recursive: true, force: true });
-        await cp(src, staged, { recursive: true });
+        // Without verbatimSymlinks, cp points the app's framework links at the DMG, which is about to unmount.
+        await cp(src, staged, { recursive: true, verbatimSymlinks: true });
         await capture('xattr', ['-cr', staged]).catch(() => {});
         // Rename the running app aside instead of deleting it — macOS cannot
         // rm files that are memory-mapped by the running process (ENOTEMPTY).
