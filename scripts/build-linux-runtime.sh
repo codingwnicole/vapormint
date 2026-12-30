@@ -18,9 +18,15 @@ curl -fsSL 'https://github.com/astral-sh/python-build-standalone/releases/downlo
   vapoursynth_akarin==1.5.0 vapoursynth_vszip==22.1.0 \
   vsdeinterlace==0.9.3 vsjetpack==2.2.4 numpy psutil rich
 
-# ponytail: BtbN "latest" 9.0 branch drifts within 9.0.x; mirror it as a release asset if bit-for-bit matters
-curl -fsSL 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-linux64-gpl-9.0.tar.xz' | tar -xJ -C "$tmp"
-cp "$tmp"/ffmpeg-*/bin/ffmpeg "$tmp"/ffmpeg-*/bin/ffprobe "$root/"
+# electron-packager rewrites symlinks to absolute build-machine paths, so ship none; the wrappers only need bin/python3.
+find "$root/python" -type l -delete
+mv "$root/python/bin/python3.12" "$root/python/bin/python3"
+
+# BtbN pruned its 9.0 builds, so take the FFmpeg 9.0.2 already shipped in our own 2.3.6 package (needs zstd).
+tools=opt/vapormint/resources/runtime/linux-x64
+curl -fsSL -o "$tmp/pkg" 'https://github.com/codingwnicole/vapormint/releases/download/v2.3.6/vapormint-bin-2.3.6-1-x86_64.pkg.tar.zst'
+tar --zstd -xf "$tmp/pkg" -C "$tmp" "$tools/ffmpeg" "$tools/ffprobe"
+cp "$tmp/$tools/ffmpeg" "$tmp/$tools/ffprobe" "$root/"
 curl -fsSL -o "$root/yt-dlp" 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.08.19/yt-dlp_linux'
 
 cp scripts/mac-runtime/python3 scripts/linux-runtime/vspipe "$root/"

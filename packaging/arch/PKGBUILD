@@ -2,7 +2,7 @@
 # Run first: sh scripts/build-linux-runtime.sh && npm ci && npm run package
 # Then here: makepkg -f   →   sudo pacman -U vapormint-bin-*.pkg.tar.zst
 pkgname=vapormint-bin
-pkgver=2.3.9
+pkgver=2.5.0
 pkgrel=1
 pkgdesc='Desktop video sifting and VapourSynth processing studio (bundled runtime)'
 arch=('x86_64')
@@ -22,6 +22,7 @@ package() {
   test -x "$app/Vapormint" || { echo "Missing $app — run npm run package first." >&2; return 1; }
   install -d "$pkgdir/opt/vapormint" "$pkgdir/usr/bin"
   cp -a "$app/." "$pkgdir/opt/vapormint/"
+  chmod 755 "$pkgdir/opt/vapormint" # electron-packager leaves its output folder 700, which locks normal users out
   chmod 4755 "$pkgdir/opt/vapormint/chrome-sandbox"
   ln -s /opt/vapormint/Vapormint "$pkgdir/usr/bin/vapormint"
   install -Dm644 "$startdir/../../assets/icon-256.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/vapormint.png"
