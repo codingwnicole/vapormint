@@ -43,7 +43,7 @@ jobs:
         run: |
           version=$(node -p 'require("./package.json").version')
           mkdir dist
-          mv out/make/*.dmg "dist/Vapormint-$version-Apple-Silicon.dmg"
+          mv out/make/dmg/arm64/*.dmg "dist/Vapormint-$version-Apple-Silicon.dmg"
           mv out/make/zip/darwin/arm64/*.zip "dist/Vapormint-$version-Apple-Silicon.zip"
           hdiutil attach "dist/Vapormint-$version-Apple-Silicon.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
           # Copy it the way the in-app updater does, then hide the originals so nothing can lean on them.
@@ -67,7 +67,8 @@ jobs:
           curl -fsS http://127.0.0.1:9333/json | tee pages.json
           grep -q '"type": "page"' pages.json
           screencapture -x "$GITHUB_WORKSPACE/screen.png" || true
-      - uses: actions/upload-artifact@v7
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
         with:
           name: mac-build
           path: |
