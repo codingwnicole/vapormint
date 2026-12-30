@@ -1,282 +1,199 @@
-<p align="center">
-  <img src="assets/icon-256.png" width="160" height="160" alt="Vapormint" />
-</p>
+<div align="center">
 
-<h1 align="center">Vapormint</h1>
+<img src="assets/icon-256.png" width="112" height="112" alt="Vapormint icon" />
 
-<p align="center">
-  <a href="#install">Install</a> ·
-  <a href="#features">Features</a> ·
-  <a href="#the-brain">The Brain</a> ·
-  <a href="#shortcuts">Shortcuts</a> ·
-  <a href="#build-from-source">Build</a> ·
-  <a href="#releases">Releases</a>
-</p>
+# Vapormint
 
-<p align="center">
-  <b>Cross-platform desktop video sifting &amp; VapourSynth processing studio.</b><br/>
-  Open a clip, watch the pixels decide the recipe, export an honest master.
-</p>
+**VapourSynth, made easy.**<br/>
+Turn long videos into gif-ready clips and PNG frames.
 
----
+[![Latest release](https://img.shields.io/github/v/release/codingwnicole/vapormint?label=latest&style=flat-square&labelColor=12170f&color=7fb55a)](https://github.com/codingwnicole/vapormint/releases/latest)
+![Windows, macOS and Linux](https://img.shields.io/badge/runs_on-Windows_·_macOS_·_Linux-7fb55a?style=flat-square&labelColor=12170f)
 
-## What it is
+[**Download**](https://github.com/codingwnicole/vapormint/releases/latest) · [Install](#install) · [How it works](#how-it-works) · [Self-tune](#self-tune) · [Shortcuts](#shortcuts) · [Build](#build-from-source)
 
-Vapormint is a darkroom for video. You point it at footage — a concert TS, a WEB-DL episode, a 4K facecam, a soft 720p upload — and it:
+<br/>
 
-1. **Looks at the actual pixels**, not just the container tags, and tells you what's really there: interlacing, telecine cadence, noise, banding, HDR, softness.
-2. **Writes an evidence-based recipe** back into the clip — conservative by design, the way the community's own tutorials say to do it.
-3. **Renders it through a bundled VapourSynth runtime** so you can export without installing a single external tool.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/readme/home-light.webp" />
+  <img src="docs/readme/home-dark.webp" alt="Vapormint's Home screen, with a project called Night Shoots, its clip counts, and cards for downloading, adding and watching videos" />
+</picture>
 
-No Python to set up. No FFmpeg to install. No plugin hunt. Everything ships inside the installer.
+</div>
 
----
+<br/>
+
+Vapormint is a desktop app for gif makers. Give it an episode, a concert recording or a video link, mark the moments you want, and it cleans up, crops and exports each one through VapourSynth. You don't write a script or hunt for plugins, because Python, FFmpeg, yt-dlp and VapourSynth all come inside the app.
+
+Processing happens on your computer, and your original videos are never changed.
+
+## How it works
+
+### 1. Find the moment
+
+Play or scrub through the video. Press <kbd>I</kbd> where the clip starts, <kbd>O</kbd> where it ends, and <kbd>Enter</kbd> to keep it. You can add single files, a whole folder, a public link, or a watched folder that picks up new videos by itself.
+
+<img src="docs/readme/find.webp" alt="The Find moments screen, with a video player, a waveform timeline with a marked range, and the list of clips" />
+
+### 2. Frame it
+
+Pick a gif size and drag the crop box where you want it. The Tumblr sizes are built in:
+
+| Layout | Sizes |
+|:--|:--|
+| One column | 540×304, 540×540, 540×675, 540×810 |
+| Two columns | 268×151, 268×268, 268×350, 268×400 |
+| Three columns | 177×100, 177×177, 177×250 |
+| Roleplay and icons | 268×150, 250×250, 100×100 |
+
+You can also crop freely or type your own ratio. **Compare this frame** renders the frame you're on through the real recipe, with a slider to check it against the original.
+
+<img src="docs/readme/process.webp" alt="The Process clips screen, with a crop box over the video, framing controls, and the settings self-tune chose" />
+
+### 3. Export
+
+Export one clip, or all of them in one go.
+
+| Format | Good for |
+|:--|:--|
+| **ProRes 422 HQ** (`.mov`) | Opening in Photoshop. This is the default. |
+| **ProRes 4444** (`.mov`) | Keeping every color detail, at a much larger file size |
+| **H.264** (`.mp4`) | Sharing, or gif makers that take MP4 |
+
+Any export can also save its frames as PNGs and its VapourSynth script as a `.vpy` file.
+
+## Self-tune
+
+Every new clip gets its cleanup settings automatically. Vapormint test-renders a short piece of the clip, measures the pixels, and adjusts the recipe until the preview comes out clean or stops improving.
+
+| What it finds | What it does |
+|:--|:--|
+| Combing on moving edges | Deinterlaces with QTGMC |
+| Film pulldown (telecine) | Restores the original frames with inverse telecine |
+| Grain and noise | Denoises with BM3D, harder on grainier video |
+| Banding in skies and shadows | Debands |
+| HDR color | Converts to SDR |
+
+It finishes with a light CAS sharpen, gentler at the small gif sizes. The result is listed in plain words on the clip, and you can change any of it. **Expert mode** opens the manual controls, including restoration, frame rate, color, rotation and field order, along with the measurements behind each suggestion.
 
 ## Install
 
-### Windows
+Get the file for your system from the [**latest release**](https://github.com/codingwnicole/vapormint/releases/latest). The builds aren't signed by Microsoft or Apple, so your computer will probably warn you the first time.
 
-1. Download **`VapormintSetup.exe`** from the [latest release](#releases).
-2. If Windows SmartScreen warns ("Windows protected your PC"), click **More info** → **Run anyway**. The build is unsigned — that's why.
-3. That's it. Python 3.12, FFmpeg, FFprobe, and the VapourSynth core + plugins are all bundled.
+<details open>
+<summary><b>Windows</b> · 10 (22H2) or 11, 64-bit</summary>
+<br/>
 
-**System requirements:** Windows 10 / 11, x64, ~2 GB free disk. A GPU is **not** required; rendering is CPU-based.
+1. Download and run `VapormintSetup.exe`.
+2. If you see "Windows protected your PC", choose **More info**, then **Run anyway**.
 
-### macOS (Apple Silicon)
+</details>
 
-1. Download **`Vapormint-darwin-arm64.dmg`** from the [latest release](#releases).
-2. Open the installer. Drag Vapormint into the Applications folder.
-3. Open Terminal and run:
+<details>
+<summary><b>macOS</b> · 15 or later, Apple silicon (M1 and up)</summary>
+<br/>
+
+1. Download the `.dmg`, open it, and drag Vapormint into Applications.
+2. Open Vapormint. If macOS can't verify it, go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+3. If macOS says the app is damaged, run this once in Terminal and open it again:
+
    ```bash
    sudo xattr -cr /Applications/Vapormint.app
    ```
-   This removes the quarantine flag macOS adds to unsigned apps. Without it, Gatekeeper will say the app is "damaged." You only need to do this once.
-   
-5. That's it. Python 3.12, FFmpeg, FFprobe, yt-dlp, and VapourSynth core + plugins are all bundled — same as Windows.
 
-**System requirements:** macOS 15+, Apple Silicon (M1 or later). Intel Macs are not currently supported.
+Projects from the older LQ's Cutting Floor Mac app are copied in on first launch. The originals stay where they are.
 
-**Coming from LQ's Cutting Floor (native Swift app)?** Vapormint auto-imports your projects on first launch — originals stay in place, recipes and completed status carry over.
+</details>
 
-### Linux (Arch / CachyOS / Manjaro, x86_64)
+<details>
+<summary><b>Linux</b> · Arch, CachyOS, Manjaro and other Arch-based distros, x86_64</summary>
+<br/>
 
-1. Download **`vapormint-bin-<version>-1-x86_64.pkg.tar.zst`** from the [latest release](#releases) that has one (Linux builds can trail the newest Windows/Mac release).
-2. Install it:
+1. Download the `.pkg.tar.zst` file. If the latest release doesn't have one, use the newest [release](https://github.com/codingwnicole/vapormint/releases) that does.
+2. Install it from the folder you saved it in:
+
    ```bash
-   cd ~/Downloads
    sudo pacman -U vapormint-bin-*-x86_64.pkg.tar.zst
    ```
-   pacman pulls in `gtk3`, `nss`, and `alsa-lib` if you don't already have them.
-3. Launch **Vapormint** from your app menu, or run `vapormint` in a terminal. Same bundled toolchain as Windows: Python 3.12, FFmpeg/FFprobe, yt-dlp, and VapourSynth R79 with every plugin, AKARIN and VSZip included. Nothing to install from AUR.
 
-The app lives in `/opt/vapormint`; projects and settings live in `~/.config/Vapormint`. Uninstall with `sudo pacman -R vapormint-bin`. Upgrading is the same `pacman -U` with the newer file.
+3. Open Vapormint from your app menu, or run `vapormint`.
 
-**System requirements:** 64-bit Arch-based distro (glibc 2.35+), ~1 GB free disk. Other distros: the `Vapormint-linux-x64-<version>.zip` from `npm run make` runs anywhere with a recent glibc, but isn't published as a release asset.
+To update, install the newer package the same way. To remove it, run `sudo pacman -R vapormint-bin`.
 
+</details>
 
----
-
-## Features
-
-### Self-Tune (auto-preview)
-Open a clip and Vapormint renders a 1-second preview from the current recipe, measures the pixels, and writes evidence-based fixes back into the recipe — automatically. Expand **"Why these settings?"** to see exactly what the analysis found: interlacing evidence, noise level, banding detection, sharpening rationale. **Re-tune** re-runs the analysis whenever you change something by hand.
-
-### Source Guidance
-Plain-language verdicts you can actually act on:
-- *"Interlacing confirmed — deinterlacing is enabled."*
-- *"Progressive (normal) footage — no deinterlacing needed."*
-- *"Cadence not yet confirmed by sampling — self-tune will check the rendered preview for interlacing."*
-
-Plus a **"What to look for"** checklist and a **Video stats** panel with every measured value.
-
-### A24 / Freshman design system
-- **Cormorant Garamond** (serif headings), **Inter** (body), **IBM Plex Mono** (timestamps & technical).
-- Zero border-radius, zero box-shadows, zero gradients. Depth from value contrast and 1px hairlines.
-- Three palette themes (Notflix, Wholou, Disnee Plus), each with dark + light variants.
-- 15 CSS color tokens, 2 font family tokens — nothing hardcoded.
-
-### Batch export queue
-Mark multiple clips and render them all in one pass, sequentially, with per-clip progress and a live progress bar in the queue panel. Cancellable mid-batch.
-
-### Thumbnailed clip list
-Browse clips with thumbnail previews and filter by status (queued, reviewed, all) in the Process tab.
-
-### Render receipts
-Every export writes an **auditable receipt** — the exact recipe, source measurements, engine, output paths, and the generated `.vpy` script — so you can reproduce any master, forever.
-
-### Honest pixel callouts
-When the container says one thing and the pixels say another (e.g. "tagged progressive but combing detected"), Vapormint tells you in plain language instead of silently picking a side.
-
-### Tool updates & auto-updater
-- **Check for updates** from Settings — platform-aware, finds the right installer for your OS.
-- **yt-dlp** can be updated in-place from Settings (the only tool that self-updates).
-- **Report a bug / suggest a feature** from Settings (saved locally as JSON).
-- Every console line and export/preview-tune failure logged to `diagnostics.log`.
-
----
-
-<p align="center">
-  <img src="docs/ui-review-home-dark-0.3.18-fixes.png" width="900" alt="Vapormint — home, dark theme" />
-</p>
-
----
-
-## The Brain
-
-Every recipe suggestion comes from a measurement pipeline, not a preset. The rules below are distilled from community VapourSynth processing practice (methodology notes in [`docs/methodology.md`](docs/methodology.md)). The one thing practitioners agree on is the **order**:
-
-```
-Crop → Deinterlace → Debilinear → Denoise → Sharpen → Crop
-         (if interlaced)  (if soft)  (grain first, never after sharpen)
-```
-
-| Source condition | Deinterlace | Debilinear | Denoise | Sharpen | Why |
-|---|---|---|---|---|---|
-| Interlaced TS/TP | **QTGMC Slow** | off | light | FineSharp 0.3–0.5 | "TS/TP must be deinterlaced before you clip it." |
-| Telecine 3:2 / 2:2 | **QTGMC Quality** | off | light | FineSharp | Max motion fidelity for 24→30 pull-down. |
-| Soft / low-res | off (prog) | **on** | moderate | VCFreq 0.3–0.4 | Debilinear makes upscaled footage sit soft, not outlined. |
-| Clean 1080p WEB-DL | off | off | off/light | none | Good masters need almost nothing. Over-processing is the failure mode. |
-| Noisy (low bitrate) | per scanType | off | **strong** | after denoise | Grain goes before any sharpening. |
-| Banding (gradients, HDR) | per scanType | off | off | off + **deband** | Luma banding → deband, not denoise. |
-
-**The golden rule** (enforced by the brain): *never sharpen before you denoise, and never auto-max anything.* The brain gives a safe **starting** recipe; your eyes make the final call.
-
----
+You'll want at least 8 GB of RAM, and 16 GB or more is better for HD and 4K. You don't need a graphics card for processing. Vapormint checks for new versions when it opens.
 
 ## Shortcuts
 
-| Key | Action |
-|-----|--------|
-| `I` / `O` | Mark In / Out |
-| `Enter` | Queue the marked clip |
-| `Space` | Play / Pause |
-| `←` / `→` | Step one frame (hold `Shift` for one second) |
+These work in Find moments. <kbd>Space</kbd> also plays the clip in Process clips.
 
----
+| Key | Action |
+|:--|:--|
+| <kbd>Space</kbd> | Play or pause |
+| <kbd>←</kbd> <kbd>→</kbd> | One frame back or forward |
+| <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | One second back or forward |
+| <kbd>I</kbd> / <kbd>O</kbd> | Mark the start / end |
+| <kbd>Enter</kbd> | Add the marked clip |
+| <kbd>Ctrl</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next video |
+| <kbd>Ctrl</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> | Previous or next clip |
+
+## Good to know
+
+<details>
+<summary><b>Where are my files?</b></summary>
+<br/>
+
+Projects save themselves to `Documents/Vapormint/Projects`. Downloads and finished clips go to a `Vapormint` folder inside your Videos folder (Movies on a Mac). You can change all three in Settings.
+
+</details>
+
+<details>
+<summary><b>YouTube says to sign in to confirm I'm not a bot</b></summary>
+<br/>
+
+Try the download again and choose a browser where you're signed in to YouTube. Vapormint doesn't store your cookies; yt-dlp reads them for that one download. If the browser's sign-in can't be read, close the browser completely first.
+
+</details>
+
+<details>
+<summary><b>Exporting is slow</b></summary>
+<br/>
+
+VapourSynth runs on your processor, and 4K video, QTGMC, BM3D and 60 fps motion are the heaviest parts. The first export of a new video may also wait for its index to finish.
+
+</details>
+
+<details>
+<summary><b>Something broke</b></summary>
+<br/>
+
+[Open an issue](https://github.com/codingwnicole/vapormint/issues) with your Vapormint version, the kind of video, and the full error message. If Settings shows a problem with the video tools, use **Copy diagnostics** there and paste that in too.
+
+</details>
 
 ## Build from source
 
-Requires Node.js (tested on Node 24) and npm.
+You need Node.js 22 or newer.
 
 ```bash
 git clone https://github.com/codingwnicole/vapormint.git
 cd vapormint
-npm install
-npm run check        # domain + sidebar self-tests
-npm run typecheck    # tsc --noEmit
-npm run check:mac    # Mac migration, update-release, and tool-update checks
-npm run make         # produce installer for the current platform
+npm ci
+npm run typecheck
+npm run check
 ```
 
-**Windows:** The finished installer lands in `out/make/squirrel.windows/x64/VapormintSetup.exe`.
+The video tools aren't stored in git, so put them together once for your system before you package the app:
 
-**Linux (Arch / CachyOS):**
+| System | Assemble the tools | Build the app |
+|:--|:--|:--|
+| Windows | `node scripts/build-runtime.cjs --build` | `npm run make` |
+| macOS | See [README_MAC.txt](README_MAC.txt) | `npm run make` |
+| Linux | `sh scripts/build-linux-runtime.sh` | `npm run package`, then `makepkg -f` in `packaging/arch` |
 
-```bash
-sh scripts/build-linux-runtime.sh   # once: assembles runtime/linux-x64/ (Python, FFmpeg, yt-dlp, VapourSynth + plugins)
-npm run package                     # → out/Vapormint-linux-x64/
-cd packaging/arch && makepkg -f     # → vapormint-bin-<version>-1-x86_64.pkg.tar.zst
-```
+Vapormint is built with Electron, React and TypeScript. The interface is in `src/App.tsx`, the recipe and self-tune rules are in `src/shared.ts`, and the VapourSynth and FFmpeg pipeline is in `src/media.ts`. The [feature map](docs/feature-map.md) covers the rest, and [the changelog](CHANGELOG.md) lists what's new.
 
-`npm run make` also produces a generic ZIP in `out/make/zip/linux/x64/`. The `verify-runtime-lock` step of `npm run check` only knows the Windows runtime, so it skips itself on Linux and macOS.
+## Thanks
 
-**macOS:** The DMG and ZIP land in `out/make/`. See [`README_MAC.txt`](README_MAC.txt) for Mac-specific build prerequisites and runtime assembly.
-
-> **Line endings:** the repo enforces LF via `.gitattributes` (`* text=auto eol=lf`). The self-tests assert on multi-line source strings, so keep the sources LF — a CRLF checkout will break them.
-
----
-
-## Releases
-
-Releases live on [GitHub](https://github.com/codingwnicole/vapormint/releases). Each release attaches platform-specific assets:
-
-| Asset | Platform | What it is |
-|-------|----------|-----------|
-| `VapormintSetup.exe` | Windows | Squirrel installer. Run it, that's the whole install. |
-| `Vapormint-<version>-full.nupkg` | Windows | Full Squirrel package (what the in-app updater consumes). |
-| `Vapormint-darwin-arm64.dmg` | macOS | Disk image for Apple Silicon Macs. |
-| `Vapormint-darwin-arm64-<version>.zip` | macOS | ZIP archive alternative. |
-| `vapormint-bin-<version>-1-x86_64.pkg.tar.zst` | Linux (Arch) | pacman package. `sudo pacman -U` it. |
-
-The app's **Check for updates** detects your platform and finds the right asset automatically via `findCompatibleRelease()`. Releases missing your platform's asset are skipped, so a Linux-only or Windows-only release never offers the wrong installer. On Linux, "Install update" opens the release page; install the new package with `pacman -U`.
-
----
-
-## What's in the box
-
-The Windows installer bundles the whole toolchain, so you never touch a terminal:
-
-- **Python 3.12** (Windows x64, embedded layout)
-- **FFmpeg + FFprobe** (decode, frame sampling, export)
-- **yt-dlp** (source downloads)
-- **VapourSynth** core + the plugins the recipes use (QTGMC, KNLMeansCL, Finesharp, VCFreq, deband, descale, ...)
-- The **Vapormint** app itself (Electron + React)
-
-All three platforms bundle the full toolchain. On Linux it's assembled by `scripts/build-linux-runtime.sh` (python-build-standalone 3.12, BtbN static FFmpeg, PyPI VapourSynth wheels) and lives in `/opt/vapormint/resources/runtime/linux-x64/`. On macOS, yt-dlp can also self-update from `~/Library/Application Support/Vapormint/tools/`.
-
----
-
-## Project layout
-
-| Path | Purpose |
-|------|---------|
-| `src/shared.ts` | Recipe model, the "brain" (evidence → recipe), receipts, self-tune |
-| `src/media.ts` | Decode, sampling, export orchestration, runtime tool resolution |
-| `src/main.ts` | Electron main: window, IPC, updater, feedback, diagnostics |
-| `src/App.tsx` | The UI (darkroom) |
-| `src/styles.css` | The design system (all colors are custom properties) |
-| `src/mac-migration.ts` | macOS: import projects from native LQ's Cutting Floor |
-| `src/tool-updates.ts` | macOS: SHA256-verified yt-dlp downloads |
-| `src/update-release.ts` | Platform-aware release matching (`findCompatibleRelease`) |
-| `scripts/build-linux-runtime.sh` | Assembles the bundled Linux runtime |
-| `packaging/arch/PKGBUILD` | Builds the Arch pacman package from `out/Vapormint-linux-x64/` |
-| `runtime/win32-x64/` | Bundled Python + FFmpeg + VapourSynth (Windows) |
-| `scripts/cf_analysis.py` | The pixel-analysis "brain" the recipes are derived from |
-| `scripts/build-mac-runtime.sh` | Mac runtime assembly script |
-| `docs/methodology.md` | Processing-chain methodology and decision tables |
-
----
-
-## Changelog
-
-### 2.3.0
-- macOS Apple Silicon port (DMG + ZIP installers, bundled runtime, Mac menu bar)
-- Native LQ's Cutting Floor project import on Mac (plist migration, recipe + completed status preserved)
-- Platform-aware update checker (`findCompatibleRelease` — Windows, macOS, and Linux assets matched per platform)
-- SHA256-verified yt-dlp downloads on Mac
-- In-app dependency updater (yt-dlp self-update from Settings)
-- Thumbnailed clip list with status filters in Process tab
-- Sidebar pipeline status fix (overflow, layout)
-- Dynamic version from package.json (no more hardcoded version strings)
-- Design system: A24/Freshman (Cormorant Garamond + Inter + IBM Plex Mono), three palette themes (Notflix, Wholou, Disnee Plus) with dark + light variants
-
-### 2.1.0
-- Export pipeline fixes: BestSource disk caching, deferred FFmpeg spawn, import-time pre-indexing
-- Indexing progress in the UI
-- In-place upgrade from LQ's Cutting Floor (auto-adopts existing projects)
-- Runtime lockfile + reproducible build script
-- In-app version info (Settings)
-- UI polish: entrance animations, list stagger, mark feedback, skeleton pulse, theme crossfade, WCAG AA contrast fix
-- Security hardening: IPC path validation on `receipt:read`, URL validation on `feedback:open`
-
-### 2.0.0
-- Self-Tune auto-preview with evidence-based recipe write-back
-- Source Guidance: plain-language verdicts, checklists, video stats
-- Batch export queue with per-clip progress + live progress bar
-- Render receipts (auditable export records)
-- Honest pixel callouts (tag-vs-pixel reconciliation)
-- Auto-updater, feedback reports, `diagnostics.log`
-
-<details>
-<summary><b>0.3.x (LQ's Cutting Floor)</b></summary>
-
-- 0.3.24 — YouTube bot-check recovery, browser-cookie downloads, Windows update helper, distributed source analysis
-- 0.3.23 — Distributed source analysis + confidence-based guidance; new clips start with no auto-cleanup
-</details>
-
----
-
-<p align="center"><sub>
-Vapormint — <i>the darkroom for video.</i><br/>
-Open source. Bundled runtime. Honest pixels.
-</sub></p>
+Vapormint stands on [VapourSynth](https://www.vapoursynth.com/), [FFmpeg](https://ffmpeg.org/), [yt-dlp](https://github.com/yt-dlp/yt-dlp) and the people who write VapourSynth plugins. Its defaults come from the tutorials gif makers have shared over the years.
